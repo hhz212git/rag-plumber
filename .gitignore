@@ -1,0 +1,28 @@
+# secrets
+.env
+.env.*
+*.key
+
+# run outputs and caches (small curated results live in results/)
+runs/
+cache/
+data/
+keys/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# notebooks and editors
+.ipynb_checkpoints/
+.DS_Store
+.idea/
+.vscode/
