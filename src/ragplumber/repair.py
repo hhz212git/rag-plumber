@@ -199,6 +199,7 @@ def run_repair(
                     append_jsonl(out_path, rec)
                     rows.append(rec)
                     done.add((qid, persona, stage, arm))
+                    log(f"repaired {stage} {qid} {persona} {arm}")
     return rows
 
 

@@ -69,8 +69,22 @@ ragplumber causes -c $C && ragplumber repair -c $C && ragplumber judge-check -c 
 ragplumber report runs/genai_rag_final
 ```
 
-Two configs ship with it: `genai_rag_baseline` (MMR, 5 of 20 candidates, lambda 0.5) and `genai_rag_final`
-(similarity top-5 with a strict-length marketing prompt). Compare them on the same questions with
+### Or use the web app
+
+```bash
+ragplumber ui            # opens http://localhost:8765 in your browser
+```
+
+Choose a configuration and tick the questions to run. Only questions with gold answers can be run, so questions
+without one are listed but can't be selected. A panel checks that the corpus, reader and judge are ready, with the
+fix for anything that isn't, and the run button shows how many model calls the run can make. After you press run,
+each step fills a section of the pipe as it completes, with live counts, a log and a cancel button; when the last
+step finishes, the dashboard opens. Past runs stay listed, and every step is resumable, so a failed or cancelled run
+continues where it stopped. The app listens on localhost only.
+
+Three configs ship with it: `genai_rag_baseline` (MMR, 5 of 20 candidates, lambda 0.5), `genai_rag_final`
+(similarity top-5 with a strict-length marketing prompt), and `genai_rag_ollama_judge` (the final configuration
+with the judge served by Ollama, for machines without an NVIDIA GPU). Compare them on the same questions with
 `ragplumber report runs/genai_rag_baseline runs/genai_rag_final`, or test another selector for free with
 `ragplumber replay -c configs/genai_rag_baseline.yaml --selector "mmr:k=5,lambda=0.8"`.
 

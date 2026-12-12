@@ -148,7 +148,9 @@ def test_cli_judge_check_and_report(tmp_path):
     assert res.exit_code == 0, res.output
     page = (run_dir / "report.html").read_text()
     assert "data:image/png;base64," in page and "Repair test" in page and "Judge report card" in page
-    assert page.index("<h3>Questions</h3>") < page.index("<h3>Verified funnel</h3>")  # questions lead each run
+    assert page.index("<h3>Questions</h3>") < page.index(
+        "<h3>Verified funnel</h3>"
+    )  # questions lead each run
     assert "toy vs toy" in page and "within noise" in page  # a run compared with itself changes nothing
     assert "<script src" not in page and "http" not in page.split("<body>")[1]  # opens offline
     assert (run_dir / "figures" / "funnel_toy.png").stat().st_size > 10_000

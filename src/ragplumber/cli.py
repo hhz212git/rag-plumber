@@ -33,6 +33,17 @@ def _personas(cfg: Config, dataset) -> list[str]:
     return list(cfg.pipeline.personas) or sorted({p for q in dataset.values() for p in q.personas})
 
 
+def _progress():
+    """Progress that prints library log lines and step summaries, as the CLI always has."""
+    from .workflow import Progress
+
+    def show(e: dict) -> None:
+        if e["type"] in ("log", "finish") and e.get("message"):
+            typer.echo(e["message"])
+
+    return Progress(on_event=show)
+
+
 def _dry(cfg: Config) -> None:
     from .budget import estimate
     from .data import load_dataset
@@ -47,36 +58,21 @@ def _dry(cfg: Config) -> None:
 @keys_app.command("build")
 def keys_build(config: Path = ConfigOpt, dry_run: bool = DryRun):
     """Extract gold claims from every gold answer once and freeze them."""
-    from .data import build_answer_key, load_dataset
-    from .factory import build_verdicts
+    from .workflow import step_keys
 
     cfg = _cfg(config)
     if dry_run:
         return _dry(cfg)
-    v = build_verdicts(cfg)
-    key = build_answer_key(load_dataset(cfg.path(cfg.dataset)), v, cfg.key_path, log=typer.echo)
-    typer.echo(f"answer key: {len(key)} questions -> {cfg.key_path} ({v.stats()})")
+    step_keys(cfg, _progress())
+    typer.echo(f"answer key -> {cfg.key_path}")
 
 
 @app.command()
 def probe(config: Path = ConfigOpt):
     """Search the whole corpus for every gold claim (upper bound on missing content)."""
-    from .data import load_answer_key
-    from .factory import build_store, build_verdicts
-    from .probe import probe_key
-    from .runs import RunFiles
+    from .workflow import step_probe
 
-    cfg = _cfg(config)
-    v = build_verdicts(cfg)
-    probe_key(
-        load_answer_key(cfg.key_path),
-        build_store(cfg),
-        v,
-        cfg.probe.k,
-        RunFiles(cfg.run_dir).coverage,
-        log=typer.echo,
-    )
-    typer.echo(f"probe done ({v.stats()})")
+    step_probe(_cfg(config), _progress())
 
 
 @app.command()
@@ -86,53 +82,25 @@ def run(
     limit: int = typer.Option(0, help="Only the first N questions"),
 ):
     """Generate: retrieve once per question and answer once per persona (RAG LLM calls)."""
-    from .data import load_dataset
-    from .factory import build_pipeline
-    from .generate import generate_run
-    from .runs import RunFiles, write_manifest
+    from .runs import RunFiles
+    from .workflow import step_run
 
     cfg = _cfg(config)
     if dry_run:
         return _dry(cfg)
-    ds = load_dataset(cfg.path(cfg.dataset))
-    write_manifest(cfg)
-    qids = list(ds)[:limit] if limit else None
-    rows = generate_run(
-        build_pipeline(cfg),
-        ds,
-        RunFiles(cfg.run_dir).run,
-        _personas(cfg, ds),
-        cfg.pipeline.candidates_k,
-        qids,
-        log=typer.echo,
-    )
+    rows = step_run(cfg, _progress(), limit)
     typer.echo(f"{len(rows)} questions in {RunFiles(cfg.run_dir).run}")
 
 
 @app.command()
 def score(config: Path = ConfigOpt, dry_run: bool = DryRun):
     """Score saved answers with the judge (cached, resumable), then write ledgers and the summary."""
-    from .data import load_answer_key, load_dataset
-    from .factory import build_verdicts
-    from .runs import RunFiles, build_ledgers
-    from .score import score_run
+    from .workflow import step_score
 
     cfg = _cfg(config)
     if dry_run:
         return _dry(cfg)
-    v = build_verdicts(cfg)
-    files = RunFiles(cfg.run_dir)
-    score_run(
-        files.run,
-        load_dataset(cfg.path(cfg.dataset)),
-        load_answer_key(cfg.key_path),
-        v,
-        files.scores,
-        cfg.pipeline.refusal,
-        log=typer.echo,
-    )
-    typer.echo(f"scoring done ({v.stats()})")
-    out = build_ledgers(cfg, log=typer.echo)
+    out = step_score(cfg, _progress())
     _print_json(out["summary"])
 
 
@@ -199,29 +167,9 @@ def compare(
 @app.command()
 def causes(config: Path = ConfigOpt):
     """Give every lost claim one or more rule-based causes (near miss, redundancy penalty, mid-context, ...)."""
-    from .causes import assign_causes, cause_table
-    from .factory import build_store, build_verdicts
-    from .runs import RunFiles, build_ledgers
+    from .workflow import Progress, step_causes
 
-    cfg = _cfg(config)
-    led = build_ledgers(cfg, log=lambda *_: None)
-    gold = assign_causes(
-        led["gold"],
-        led["dataset"],
-        led["run"],
-        led["scores"],
-        led["coverage"],
-        build_store(cfg),
-        build_verdicts(cfg),
-        cfg.causes,
-        cfg.pipeline.candidates_k,
-        cfg.pipeline.sentence_range,
-        cfg.probe.k,
-    )
-    files = RunFiles(cfg.run_dir)
-    gold.to_parquet(files.gold_ledger, index=False)
-    table = cause_table(gold)
-    table.to_csv(files.causes, index=False)
+    table = step_causes(_cfg(config), Progress())
     typer.echo(table.to_string(index=False))
 
 
@@ -233,51 +181,14 @@ def repair(
     n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
 ):
     """The repair test: put the evidence back, re-run the LLM, and measure recovery net of control and placebo runs."""
-    import pandas as pd
-
-    from .factory import build_pipeline, build_verdicts
-    from .io import write_json
-    from .repair import format_summary, repair_ledger, repair_summary, run_repair, sample_questions
-    from .runs import RunFiles, load_artifacts
+    from .repair import format_summary
+    from .workflow import repair_plan, step_repair
 
     cfg = _cfg(config)
-    files = RunFiles(cfg.run_dir)
-    n = sample or cfg.repair.sample
-    a = load_artifacts(cfg)
-    gold = pd.read_parquet(files.gold_ledger)
-    arms = ("repair", *cfg.repair.controls)
     if dry_run:
-        personas = {q: (cfg.repair.personas or [a["dataset"][q].reference]) for q in a["scores"]}
-        plan = {s: len(sample_questions(gold, s, personas, n, cfg.repair.seed)) for s in cfg.repair.stages}
-        _print_json(
-            {
-                "questions_per_stage": plan,
-                "arms": list(arms),
-                "rag_llm_calls_max": sum(plan.values()) * len(arms) * max(1, len(cfg.repair.personas or [1])),
-            }
-        )
+        _print_json(repair_plan(cfg, sample))
         return
-    rows = run_repair(
-        build_pipeline(cfg),
-        gold,
-        a["dataset"],
-        a["run"],
-        a["scores"],
-        a["key"],
-        a["coverage"],
-        build_verdicts(cfg),
-        cfg.repair.stages,
-        n,
-        cfg.repair.seed,
-        arms,
-        cfg.repair.personas,
-        files.repair,
-        log=typer.echo,
-    )
-    ledger = repair_ledger(rows)
-    ledger.to_parquet(files.repair_ledger, index=False)
-    summary = repair_summary(ledger, gold, n_boot=n_boot, seed=cfg.repair.seed)
-    write_json(files.repair_summary, summary)
+    summary = step_repair(cfg, _progress(), sample, n_boot)
     typer.echo(format_summary(summary))
 
 
@@ -364,6 +275,20 @@ def report(
             r / "funnel.csv", index=False
         )
     typer.echo(f"wrote {path} and {path.parent / 'figures'}")
+
+
+@app.command()
+def ui(
+    configs: list[Path] = typer.Option(
+        [Path("configs")], "--configs", "-c", help="Config files or folders to offer (default: ./configs)"
+    ),
+    port: int = typer.Option(8765, help="Port on localhost"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Don't open a browser tab"),
+):
+    """Open the local web app: choose questions with gold answers, follow each step, then view the dashboard."""
+    from .ui import serve
+
+    serve(configs, port=port, open_browser=not no_browser, echo=typer.echo)
 
 
 @app.command("init-toy")

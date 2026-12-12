@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Plumber</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f6f8; --panel: #ffffff; --ink: #1c2833; --muted: #5a6875; --line: #dde3e8;
+    --water: #257de0; --water-soft: #e3effc; --done: #2b8a3e; --leak: #c92a2a; --leak-soft: #fdecec;
+    --metal: #c5cfd8; --metal-dark: #9aa7b3; --focus: #0b5cad;
+    --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12181e; --panel: #1a232b; --ink: #e6edf3; --muted: #9aa8b5; --line: #2c3843;
+      --water: #4a9bf0; --water-soft: #16304d; --done: #51b468; --leak: #ef6464; --leak-soft: #3a1d20;
+      --metal: #3a4855; --metal-dark: #556574; --focus: #7db7f5;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--body); }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header.bar { display: flex; align-items: center; gap: 16px; height: 64px; padding: 0 28px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header.bar h1 { font: 700 19px/1 var(--round); margin: 0; letter-spacing: -0.01em; }
+  header.bar .spacer { flex: 1; }
+  .logo { width: 26px; height: 26px; flex: none; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px; }
+  h2 { font: 700 28px/1.15 var(--round); margin: 0 0 6px; letter-spacing: -0.015em; }
+  .lede { color: var(--muted); margin: 0 0 24px; max-width: 70ch; }
+
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  .btn:hover { border-color: var(--metal-dark); }
+  .btn.primary { background: var(--water); border-color: var(--water); color: #fff; font-weight: 600; padding: 10px 20px; border-radius: 10px; }
+  .btn.primary:disabled { background: var(--metal); border-color: var(--metal); color: var(--muted); cursor: not-allowed; }
+  .btn.danger { color: var(--leak); }
+  .linkish { background: none; border: none; color: var(--water); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* select screen */
+  .setup { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; margin-bottom: 20px; }
+  .field label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .field select, .field input[type=text] { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .ready { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .ready h3 { font: 600 15px/1.3 var(--round); margin: 0 0 8px; }
+  .check { display: grid; grid-template-columns: 20px 1fr; gap: 2px 8px; padding: 6px 0; }
+  .check .mark { font-weight: 700; }
+  .check.ok .mark { color: var(--done); }
+  .check.bad .mark { color: var(--leak); }
+  .check .detail { color: var(--muted); font-size: 13px; grid-column: 2; overflow-wrap: anywhere; }
+  .check .fix { grid-column: 2; font-size: 13px; background: var(--leak-soft); border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 10px; }
+  .toolbar input[type=search] { flex: 1 1 260px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .count { margin-left: auto; color: var(--muted); }
+  .qtable { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .qrow { display: grid; grid-template-columns: 40px 52px minmax(0, 1fr) 120px; align-items: start; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .qrow:first-child { border-top: none; }
+  .qrow input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--water); }
+  .qrow .qid { color: var(--muted); padding-top: 1px; }
+  .qrow .qtext { cursor: pointer; }
+  .qrow .gold { grid-column: 3 / 5; color: var(--muted); font-size: 13px; background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .qrow .tag { font-size: 12px; color: var(--done); text-align: right; padding-top: 2px; }
+  .qrow.off { color: var(--muted); }
+  .qrow.off .tag { color: var(--muted); }
+  .divider { padding: 12px 14px; background: var(--bg); border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+  .dock { position: sticky; bottom: 0; margin-top: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; box-shadow: 0 -6px 24px -18px rgba(28, 40, 51, .5); }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+  .opts label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
+  .opts small { color: var(--muted); }
+  .est { color: var(--muted); font-size: 14px; }
+  .est.blocked { color: var(--leak); }
+  .go { display: flex; gap: 10px; align-items: center; grid-row: 1 / 3; grid-column: 2; }
+  .go input { width: 220px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .notice { color: var(--leak); font-size: 14px; }
+
+  /* progress screen: the pipe */
+  .runhead { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
+  .runhead .grow { flex: 1; }
+  .status-line { color: var(--muted); }
+  .pipeline { display: grid; grid-template-columns: 64px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px 18px 10px; }
+  .seg { display: contents; }
+  .pipe { position: relative; display: flex; justify-content: center; }
+  .pipe .tube { position: relative; width: 18px; height: 100%; min-height: 64px; background: var(--metal); overflow: hidden; }
+  .seg:first-child .pipe .tube { border-radius: 9px 9px 0 0; }
+  .seg:last-child .pipe .tube { border-radius: 0 0 9px 9px; }
+  .pipe .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: var(--water); transition: height .5s ease; }
+  .seg.running .fill { background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.28) 0 6px, transparent 6px 14px); background-size: 100% 28px; animation: flow 1.1s linear infinite; }
+  .seg.done .fill { background: var(--done); }
+  .seg.failed .tube { background: var(--leak); }
+  .seg.failed .fill { background: var(--leak); }
+  .seg.skipped .tube { background: repeating-linear-gradient(180deg, var(--metal) 0 6px, transparent 6px 12px); }
+  .pipe .joint { position: absolute; top: 14px; width: 30px; height: 10px; border-radius: 3px; background: var(--metal-dark); }
+  .seg.done .joint { background: var(--done); }
+  .seg.running .joint { background: var(--water); }
+  .seg.failed .joint { background: var(--leak); }
+  .drip { position: absolute; top: 34px; left: calc(50% + 12px); width: 8px; height: 11px; background: var(--leak); border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; animation: drip 1.4s ease-in infinite; }
+  @keyframes flow { to { background-position: 0 28px; } }
+  @keyframes drip { 0% { transform: translateY(0); opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(22px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .seg.running .fill, .drip { animation: none; } .pipe .fill { transition: none; } }
+  .info { padding: 10px 0 16px 6px; }
+  .info .title { display: flex; gap: 12px; align-items: baseline; }
+  .info h3 { font: 600 17px/1.3 var(--round); margin: 0; }
+  .info .badge { font-size: 13px; color: var(--muted); }
+  .seg.running .badge { color: var(--water); font-weight: 600; }
+  .seg.done .badge { color: var(--done); }
+  .seg.failed .badge { color: var(--leak); font-weight: 600; }
+  .seg.pending h3, .seg.skipped h3 { color: var(--muted); }
+  .info p { margin: 2px 0 0; color: var(--muted); font-size: 14px; max-width: 70ch; }
+  .info .msg { color: var(--ink); font-size: 14px; margin-top: 4px; overflow-wrap: anywhere; }
+  .bar2 { height: 6px; background: var(--water-soft); border-radius: 3px; margin-top: 8px; max-width: 420px; overflow: hidden; }
+  .bar2 > i { display: block; height: 100%; background: var(--water); border-radius: 3px; transition: width .5s ease; }
+  .error { margin-bottom: 18px; background: var(--leak-soft); border: 1px solid var(--leak); border-radius: 12px; padding: 14px 16px; }
+  .error h3 { margin: 0 0 4px; font: 600 16px/1.3 var(--round); color: var(--leak); }
+  .error .raw { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
+  details.log { margin-top: 18px; }
+  details.log summary { cursor: pointer; color: var(--muted); }
+  details.log pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 280px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+  .finish { margin-top: 18px; display: flex; align-items: center; gap: 14px; }
+
+  /* dashboard */
+  .dash { position: fixed; inset: 64px 0 0 0; display: grid; grid-template-rows: auto 1fr; }
+  .dash .dbar { display: flex; gap: 12px; align-items: center; padding: 10px 28px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .dash .dbar strong { font: 600 16px/1.3 var(--round); }
+  .dash iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+
+  /* past runs */
+  .runs-pop { position: absolute; right: 28px; top: 60px; width: 380px; max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px -20px rgba(0,0,0,.45); z-index: 5; }
+  .runs-pop button { display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left; gap: 2px 10px; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); background: none; cursor: pointer; }
+  .runs-pop button:first-child { border-top: 0; }
+  .runs-pop button:hover { background: var(--bg); }
+  .runs-pop .when { color: var(--muted); font-size: 13px; grid-column: 1; }
+  .runs-pop .st { font-size: 13px; grid-row: 1 / 3; grid-column: 2; align-self: center; }
+  .st.done { color: var(--done); } .st.failed, .st.interrupted { color: var(--leak); } .st.running { color: var(--water); }
+  .empty { padding: 16px; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    main { padding: 18px; }
+    .setup { grid-template-columns: 1fr; }
+    .qrow { grid-template-columns: 34px 44px minmax(0, 1fr); }
+    .qrow .tag { display: none; }
+    .qrow .gold { grid-column: 2 / 4; }
+    .dock { grid-template-columns: 1fr; position: static; box-shadow: none; }
+    .opts label { display: block; }
+    .opts small { display: block; margin-left: 24px; }
+    .go { grid-row: auto; grid-column: 1; flex-wrap: wrap; }
+    .go input { width: 100%; }
+    .runs-pop { right: 12px; left: 12px; width: auto; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <svg class="logo" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 6h9a4 4 0 0 1 4 4v10" fill="none" stroke="var(--metal-dark)" stroke-width="5" stroke-linecap="round"/><path d="M3 6h9a4 4 0 0 1 4 4v6" fill="none" stroke="var(--water)" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="23" r="1.6" fill="var(--water)"/></svg>
+  <h1>RAG Plumber</h1>
+  <div class="spacer"></div>
+  <button class="btn" id="newRunBtn" hidden>New run</button>
+  <button class="btn" id="runsBtn" aria-expanded="false" aria-controls="runsPop">Past runs</button>
+</header>
+<div class="runs-pop" id="runsPop" hidden></div>
+
+<!-- 1. choose questions -->
+<main id="selectView" hidden>
+  <h2>Choose questions to run</h2>
+  <p class="lede">RAG Plumber checks every answer against a gold answer, so it can only run questions that have one. Pick any of them, run, and follow each step until the dashboard opens.</p>
+  <div class="setup">
+    <div>
+      <div class="field">
+        <label for="configSel">Configuration</label>
+        <select id="configSel"></select>
+      </div>
+      <div class="toolbar" role="toolbar" aria-label="Question selection">
+        <input type="search" id="search" placeholder="Search questions" aria-label="Search questions">
+        <button class="btn" id="selAll">Select all</button>
+        <button class="btn" id="selRandom">5 at random</button>
+        <button class="btn" id="selNone">Clear</button>
+        <span class="count num" id="selCount" aria-live="polite"></span>
+      </div>
+    </div>
+    <aside class="ready" aria-labelledby="readyTitle">
+      <h3 id="readyTitle">Ready to run?</h3>
+      <div id="checks"></div>
+    </aside>
+  </div>
+  <div class="qtable" id="qtable"></div>
+  <div class="dock">
+    <div class="opts" id="opts"></div>
+    <div class="est num" id="estimate" aria-live="polite"></div>
+    <div class="go">
+      <input type="text" id="runName" aria-label="Run name">
+      <button class="btn primary" id="runBtn" disabled>Run</button>
+    </div>
+  </div>
+  <p class="notice" id="startError" role="alert" hidden></p>
+</main>
+
+<!-- 2. progress -->
+<main id="progressView" hidden>
+  <div class="runhead">
+    <div class="grow">
+      <h2 id="runTitle"></h2>
+      <div class="status-line num" id="runStatus" aria-live="polite"></div>
+    </div>
+    <button class="btn danger" id="cancelBtn">Cancel run</button>
+  </div>
+  <div class="error" id="errorBox" role="alert" hidden>
+    <h3 id="errorTitle"></h3>
+    <div id="errorHint"></div>
+    <div class="raw" id="errorRaw"></div>
+  </div>
+  <div class="pipeline" id="pipeline"></div>
+  <div class="finish" id="finishBox" hidden>
+    <button class="btn primary" id="openDash">Open the dashboard</button>
+    <span class="status-line" id="finishNote"></span>
+  </div>
+  <details class="log" id="logBox">
+    <summary>Show the log</summary>
+    <pre id="logPre"></pre>
+  </details>
+</main>
+
+<!-- 3. dashboard -->
+<section class="dash" id="dashView" hidden>
+  <div class="dbar">
+    <strong id="dashTitle"></strong>
+    <span class="status-line" id="dashMeta"></span>
+    <span style="flex:1"></span>
+    <button class="btn" id="dashProgress">Show the steps</button>
+    <a class="btn" id="dashOpen" target="_blank" rel="noopener">Open in a new tab</a>
+  </div>
+  <iframe id="dashFrame" title="Run dashboard"></iframe>
+</section>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, body) => {
+    const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || `request failed (${r.status})`);
+    return data;
+  };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const fmtDur = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
+  const fmtN = (n) => Number(n).toLocaleString();
+  const withCode = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  const state = {configs: [], setup: null, selected: new Set(), open: new Set(), opts: {repair: true, judge_check: false}, poll: null, runId: null, autoOpened: false};
+
+  // --- routing -------------------------------------------------------------------------------------------------
+  function show(view) {
+    for (const v of ["selectView", "progressView", "dashView"]) $(v).hidden = v !== view;
+    $("newRunBtn").hidden = view === "selectView";
+  }
+  async function route() {
+    clearInterval(state.poll);
+    const [, kind, id] = location.hash.split("/");
+    if (kind === "run" && id) return openProgress(decodeURIComponent(id));
+    if (kind === "dashboard" && id) return openDashboard(decodeURIComponent(id));
+    show("selectView");
+    if (!state.setup) await loadConfigs();
+  }
+  window.addEventListener("hashchange", route);
+
+  // --- 1. choose questions ----------------------------------------------------------------------------------
+  async function loadConfigs() {
+    state.configs = await api("/api/configs");
+    const sel = $("configSel");
+    if (!state.configs.length) {
+      sel.innerHTML = "<option>No configs found</option>";
+      $("qtable").innerHTML = `<div class="empty">No configuration files were found. Start the UI from the repository folder, or pass <code>--configs path/to/configs</code>.</div>`;
+      return;
+    }
+    const label = (c) => !c.dataset_exists ? "dataset not prepared" : `${c.n_questions} questions, ${c.ready ? "ready" : "needs setup"}`;
+    sel.innerHTML = state.configs.map((c) => `<option value="${esc(c.path)}">${esc(c.file)} (${label(c)})</option>`).join("");
+    const saved = localStorage.getItem("rp.config");
+    const firstReady = state.configs.find((c) => c.ready);
+    if (saved && state.configs.some((c) => c.path === saved)) sel.value = saved;
+    else if (firstReady) sel.value = firstReady.path;
+    await loadSetup(sel.value);
+  }
+  $("configSel").addEventListener("change", (e) => { localStorage.setItem("rp.config", e.target.value); loadSetup(e.target.value); });
+
+  async function loadSetup(path) {
+    $("qtable").innerHTML = `<div class="empty">Loading questions…</div>`;
+    try {
+      state.setup = await api(`/api/setup?config=${encodeURIComponent(path)}`);
+    } catch (e) {
+      $("qtable").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+      return;
+    }
+    const scorable = new Set(state.setup.questions.filter((q) => q.scorable).map((q) => q.qid));
+    state.selected = new Set([...state.selected].filter((q) => scorable.has(q)));
+    $("runName").value = state.setup.suggested_name;
+    renderChecks();
+    renderOpts();
+    renderQuestions();
+  }
+
+  function renderChecks() {
+    $("checks").innerHTML = state.setup.readiness.map((c) => `
+      <div class="check ${c.ok ? "ok" : "bad"}">
+        <span class="mark" aria-hidden="true">${c.ok ? "✓" : "✕"}</span>
+        <span><strong>${esc(c.label)}</strong><span class="visually-hidden">${c.ok ? " ready" : " not ready"}</span></span>
+        <span class="detail">${esc(c.detail)}</span>
+        ${c.fix ? `<span class="fix">${withCode(c.fix)}</span>` : ""}
+      </div>`).join("");
+  }
+
+  function renderOpts() {
+    const blurb = {repair: "puts missing evidence back and asks again; adds reader calls", judge_check: "tests whether the judge can be trusted here; adds judge calls"};
+    $("opts").innerHTML = state.setup.steps.filter((s) => s.optional).map((s) => `
+      <label><input type="checkbox" data-opt="${s.id}" ${state.opts[s.id] ? "checked" : ""}> ${esc(s.title)} <small>${blurb[s.id] || ""}</small></label>`).join("");
+    $("opts").querySelectorAll("input").forEach((el) => el.addEventListener("change", () => { state.opts[el.dataset.opt] = el.checked; updateSelection(); }));
+  }
+
+  function renderQuestions() {
+    const term = $("search").value.trim().toLowerCase();
+    const qs = state.setup.questions.filter((q) => !term || q.question.toLowerCase().includes(term) || q.qid === term);
+    const yes = qs.filter((q) => q.scorable), no = qs.filter((q) => !q.scorable);
+    const row = (q) => `
+      <div class="qrow ${q.scorable ? "" : "off"}">
+        <input type="checkbox" aria-label="Question ${esc(q.qid)}" data-qid="${esc(q.qid)}" ${q.scorable ? "" : "disabled"} ${state.selected.has(q.qid) ? "checked" : ""}>
+        <span class="qid num">${esc(q.qid)}</span>
+        <span class="qtext" data-toggle="${esc(q.qid)}" role="button" tabindex="0" aria-expanded="${state.open.has(q.qid)}">${esc(q.question)}</span>
+        <span class="tag">${q.scorable ? (q.personas.length > 1 ? `${q.personas.length} gold answers` : "gold answer") : "no gold answer"}</span>
+        ${state.open.has(q.qid) ? `<div class="gold">${q.scorable ? `<strong>Gold answer:</strong> ${esc(q.gold)}` : "This question has no gold answer, so there is nothing to check its answers against."}</div>` : ""}
+      </div>`;
+    let html = yes.map(row).join("");
+    if (no.length) html += `<div class="divider">${no.length} question${no.length > 1 ? "s" : ""} without a gold answer can't be run</div>` + no.map(row).join("");
+    $("qtable").innerHTML = html || `<div class="empty">No questions match “${esc(term)}”.</div>`;
+    $("qtable").querySelectorAll("input[data-qid]").forEach((el) => el.addEventListener("change", () => {
+      el.checked ? state.selected.add(el.dataset.qid) : state.selected.delete(el.dataset.qid);
+      updateSelection();
+    }));
+    $("qtable").querySelectorAll("[data-toggle]").forEach((el) => {
+      const toggle = () => { const id = el.dataset.toggle; state.open.has(id) ? state.open.delete(id) : state.open.add(id); renderQuestions(); };
+      el.addEventListener("click", toggle);
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    });
+    updateSelection();
+  }
+  $("search").addEventListener("input", renderQuestions);
+  const scorableIds = () => state.setup.questions.filter((q) => q.scorable).map((q) => q.qid);
+  $("selAll").addEventListener("click", () => { state.selected = new Set(scorableIds()); renderQuestions(); });
+  $("selNone").addEventListener("click", () => { state.selected.clear(); renderQuestions(); });
+  $("selRandom").addEventListener("click", () => {
+    const ids = scorableIds();
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    state.selected = new Set(ids.slice(0, 5)); renderQuestions();
+  });
+
+  let estTimer;
+  function updateSelection() {
+    const n = state.selected.size, total = scorableIds().length;
+    $("selCount").textContent = `${n} of ${total} selected`;
+    const ready = state.setup.readiness.every((c) => c.ok);
+    $("runBtn").disabled = !n || !ready;
+    $("runBtn").textContent = n ? `Run ${n} question${n > 1 ? "s" : ""}` : "Run";
+    $("runBtn").title = !ready ? "Fix the items under “Ready to run?” first" : (!n ? "Choose at least one question" : "");
+    clearTimeout(estTimer);
+    $("estimate").classList.toggle("blocked", !ready);
+    if (!ready) { $("estimate").textContent = "Fix the items marked ✕ under “Ready to run?” before running."; return; }
+    if (!n) { $("estimate").textContent = "Choose questions to see how many model calls the run will make."; return; }
+    estTimer = setTimeout(async () => {
+      try {
+        const e = await api("/api/estimate", {config: state.setup.config, qids: [...state.selected], steps: optSteps()});
+        $("estimate").textContent = `Up to ${fmtN(e.reader_calls_max)} reader calls and ${fmtN(e.judge_calls_max)} judge calls. Verdicts already cached are free.`;
+      } catch (err) { $("estimate").textContent = ""; }
+    }, 250);
+  }
+  const optSteps = () => Object.entries(state.opts).filter(([, v]) => v).map(([k]) => k);
+
+  $("runBtn").addEventListener("click", async () => {
+    $("startError").hidden = true;
+    $("runBtn").disabled = true;
+    try {
+      const qids = scorableIds().filter((q) => state.selected.has(q));
+      const r = await api("/api/runs", {config: state.setup.config, qids, name: $("runName").value, steps: optSteps()});
+      location.hash = `#/run/${encodeURIComponent(r.id)}`;
+    } catch (e) {
+      $("startError").textContent = e.message; $("startError").hidden = false; updateSelection();
+    }
+  });
+
+  // --- 2. progress ------------------------------------------------------------------------------------------------
+  async function openProgress(id) {
+    show("progressView");
+    state.runId = id; state.autoOpened = false; state.sawRunning = false;
+    $("runTitle").textContent = id;
+    $("logPre").textContent = "";
+    await tick();
+    state.poll = setInterval(tick, 1000);
+  }
+
+  function badge(s) {
+    if (s.state === "skipped") return "not selected";
+    if (s.state === "pending") return "waiting";
+    if (s.state === "cancelled") return "cancelled";
+    if (s.state === "failed") return "failed here";
+    if (s.state === "done") {
+      const t = s.started && s.ended ? ` in ${fmtDur(s.ended - s.started)}` : "";
+      return `done${t}`;
+    }
+    if (s.total) return `${fmtN(s.done)} of ${fmtN(s.total)} ${s.unit}`;
+    return "working";
+  }
+
+  function fillPct(s) {
+    if (s.state === "done" || s.state === "failed") return 100;
+    if (s.state === "running") return s.total ? Math.min(100, 100 * s.done / s.total) : 50;
+    return 0;
+  }
+
+  async function tick() {
+    let st;
+    try { st = await api(`/api/runs/${encodeURIComponent(state.runId)}`); }
+    catch (e) { $("runStatus").textContent = e.message; clearInterval(state.poll); return; }
+    const now = Date.now() / 1000;
+    const elapsed = st.started ? (st.ended || now) - st.started : 0;
+    const words = {running: "Running", done: "Finished", failed: "Stopped by an error", cancelled: "Cancelled", interrupted: "Interrupted: the UI stopped while this ran", queued: "Starting"};
+    $("runStatus").textContent = `${words[st.status] || st.status}. ${st.n_questions || ""} question${st.n_questions === 1 ? "" : "s"}, ${fmtDur(elapsed)} so far.`.replace("so far.", st.ended ? "total." : "so far.");
+    $("cancelBtn").hidden = !["running", "queued"].includes(st.status);
+
+    $("pipeline").innerHTML = (st.steps || []).map((s) => {
+      const pct = fillPct(s);
+      const showBar = s.state === "running" && s.total;
+      return `
+      <div class="seg ${s.state}">
+        <div class="pipe"><div class="tube"><div class="fill" style="height:${pct}%"></div></div><div class="joint"></div>${s.state === "failed" ? '<div class="drip" aria-hidden="true"></div>' : ""}</div>
+        <div class="info">
+          <div class="title"><h3>${esc(s.title)}</h3><span class="badge num">${esc(badge(s))}</span></div>
+          <p>${esc(s.description)}</p>
+          ${showBar ? `<div class="bar2" role="progressbar" aria-label="${esc(s.title)}" aria-valuemin="0" aria-valuemax="${s.total}" aria-valuenow="${s.done}"><i style="width:${pct}%"></i></div>` : ""}
+          ${s.message && s.state !== "pending" ? `<div class="msg">${esc(s.message)}</div>` : ""}
+        </div>
+      </div>`;
+    }).join("");
+
+    const err = st.error;
+    $("errorBox").hidden = !err;
+    if (err) {
+      const step = (st.steps || []).find((s) => s.id === err.step);
+      $("errorTitle").textContent = `“${step ? step.title : "A step"}” failed`;
+      $("errorHint").innerHTML = withCode(err.hint);
+      $("errorRaw").textContent = err.message;
+    }
+    const pre = $("logPre"), atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+    pre.textContent = (st.log || []).join("\n");
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+
+    const finished = !["running", "queued"].includes(st.status);
+    if (!finished) state.sawRunning = true;
+    $("finishBox").hidden = !(finished && st.has_report);
+    $("finishNote").textContent = st.status === "done" ? (state.sawRunning ? "Opening the dashboard…" : "") : "The dashboard from the last finished report.";
+    if (finished) {
+      clearInterval(state.poll);
+      if (st.status === "done" && st.has_report && state.sawRunning && !state.autoOpened) {
+        state.autoOpened = true;
+        setTimeout(() => { if (location.hash === `#/run/${encodeURIComponent(state.runId)}`) location.hash = `#/dashboard/${encodeURIComponent(state.runId)}`; }, 1200);
+      }
+      if (st.status === "failed" || st.status === "cancelled") $("finishNote").textContent = "Finished work is kept: run the same questions again to continue.";
+    }
+  }
+  $("cancelBtn").addEventListener("click", async () => {
+    $("cancelBtn").disabled = true;
+    try { await api(`/api/runs/${encodeURIComponent(state.runId)}/cancel`, {}); $("runStatus").textContent = "Cancelling after the current item…"; }
+    finally { $("cancelBtn").disabled = false; }
+  });
+  $("openDash").addEventListener("click", () => { location.hash = `#/dashboard/${encodeURIComponent(state.runId)}`; });
+
+  // --- 3. dashboard -----------------------------------------------------------------------------------------------
+  async function openDashboard(id) {
+    show("dashView");
+    state.runId = id;
+    const url = `/runs/${encodeURIComponent(id)}/report.html`;
+    $("dashTitle").textContent = id;
+    $("dashOpen").href = url;
+    $("dashFrame").src = url;
+    try {
+      const st = await api(`/api/runs/${encodeURIComponent(id)}`);
+      const when = st.ended ? new Date(st.ended * 1000).toLocaleString() : "";
+      $("dashMeta").textContent = `${st.n_questions || ""} question${st.n_questions === 1 ? "" : "s"}${when ? `, finished ${when}` : ""}`;
+    } catch (e) { $("dashMeta").textContent = ""; }
+  }
+  $("dashProgress").addEventListener("click", () => { location.hash = `#/run/${encodeURIComponent(state.runId)}`; });
+
+  // --- header -----------------------------------------------------------------------------------------------------
+  $("newRunBtn").addEventListener("click", () => { location.hash = "#/"; });
+  $("runsBtn").addEventListener("click", async (e) => {
+    const pop = $("runsPop");
+    if (!pop.hidden) { pop.hidden = true; $("runsBtn").setAttribute("aria-expanded", "false"); return; }
+    e.stopPropagation();
+    const runs = await api("/api/runs").catch(() => []);
+    pop.innerHTML = runs.length ? runs.map((r) => `
+      <button data-run="${esc(r.id)}" data-report="${r.has_report}" data-status="${esc(r.status)}">
+        <strong>${esc(r.id)}</strong>
+        <span class="when">${r.n_questions} question${r.n_questions === 1 ? "" : "s"}, ${new Date(r.created * 1000).toLocaleString()}</span>
+        <span class="st ${esc(r.status)}">${esc(r.status)}</span>
+      </button>`).join("") : `<div class="empty">No runs yet. Runs started here appear in this list.</div>`;
+    pop.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      pop.hidden = true;
+      const go = b.dataset.report === "true" && b.dataset.status !== "running" ? "dashboard" : "run";
+      location.hash = `#/${go}/${encodeURIComponent(b.dataset.run)}`;
+    }));
+    pop.hidden = false; $("runsBtn").setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("click", (e) => { if (!$("runsPop").contains(e.target)) { $("runsPop").hidden = true; $("runsBtn").setAttribute("aria-expanded", "false"); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("runsPop").hidden = true; });
+
+  route();
+})();
+</script>
+<style>.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }</style>
+</body>
+</html>
