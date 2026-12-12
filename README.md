@@ -6,11 +6,11 @@
 
 **Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.**
 
-<!-- TODO: replace with the GenAI RAG funnel from `ragplumber report runs/genai_rag_final` -->
-![Verified funnel on the toy example](docs/img/funnel_toy.png)
+![Verified funnel for 5 questions from the GenAI RAG benchmark](docs/img/funnel_genai_rag.png)
 
-*The toy example's verified funnel. Blue: the share of gold claims lost at each stage. Orange: the share that a
-repair actually recovers once the missing evidence is put back, net of a control rerun, with a 95% interval.*
+*The verified funnel for 5 questions from the GenAI RAG benchmark, from the run shown in the
+[web app screenshots](#the-genai-rag-benchmark). Blue: the share of gold claims lost at each stage. Orange: the share
+that a repair actually recovers once the missing evidence is put back, net of a control rerun, with a 95% interval.*
 
 Most RAG evaluators give you a score. RAG Plumber follows every fact in the gold answer through the pipeline and
 tells you where it was lost: not in the corpus, not retrieved, dropped by the reranker or selector, or retrieved but
@@ -18,8 +18,9 @@ ignored by the LLM. Then it checks its own diagnosis. For a sample of questions 
 evidence put back, asks the LLM again, and counts how many lost facts come back, against a control rerun and a
 placebo swap. A stage only gets credit for recoveries that re-asking alone would not produce.
 
-The output is a priority list in the units you already track. On the toy example, for instance, fixing
-consolidation would raise claim recall from 0.43 to 0.57.
+The output is a priority list in the units you already track. In the run above, for instance, consolidation
+loses the most claims, and fixing it would raise claim recall from 0.57 to 0.65. Five questions give wide
+intervals, so run more before acting on a ranking.
 
 ## What you get
 
