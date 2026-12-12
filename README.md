@@ -1,5 +1,123 @@
 # RAG Plumber
 
-Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.
+[![CI](https://github.com/OWNER/rag-plumber/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/rag-plumber/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OWNER/rag-plumber/blob/main/examples/quickstart.ipynb)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Work in progress. See [docs/design.md](docs/design.md) for the design, spec and task list.
+**Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.**
+
+<!-- TODO(M8): replace with the Qasper funnel from `ragplumber report` once results/ is committed -->
+![Verified funnel on the toy example](docs/img/funnel_toy.png)
+
+*The toy example's verified funnel. Blue: the share of gold claims lost at each stage. Orange: the share that a
+repair actually recovers once the missing evidence is put back, net of a control rerun, with a 95% interval.*
+
+Most RAG evaluators give you a score. RAG Plumber follows every fact in the gold answer through the pipeline and
+tells you where it was lost: not in the corpus, not retrieved, dropped by the reranker or selector, or retrieved but
+ignored by the LLM. Then it checks its own diagnosis. For a sample of questions it rebuilds the context with the
+evidence put back, asks the LLM again, and counts how many lost facts come back, against a control rerun and a
+placebo swap. A stage only gets credit for recoveries that re-asking alone would not produce.
+
+The output is a priority list in the units you already track. On the toy example, for instance, fixing
+consolidation would raise claim recall from 0.43 to 0.57.
+
+## What you get
+
+- **A claim ledger.** Every gold claim lands in exactly one stage label, and every answer claim is grounded, noise,
+  hallucination or self-knowledge.
+- **Verified attribution.** The repair test measures recovery, net recovery, collateral loss and *recoverable claim
+  recall* per stage, each with a bootstrap interval.
+- **A cause inside each stage.** Rule-based and mostly free: near miss, vocabulary gap, chunk-boundary split,
+  redundancy penalty, rank cutoff, mid-context, length cap, distractors.
+- **Free what-ifs.** Replay a different selector (similarity, MMR with any lambda, another final k) over the saved
+  candidates with no RAG LLM calls, then compare runs with paired intervals on every difference.
+- **A judge report card.** Six perturbation tests show whether the LLM judge can be trusted on your data, including
+  whether it gives vague claims credit too easily.
+- **One HTML report** that opens offline: funnel, failure table, repair results, comparison and a per-question view.
+
+## Quickstart
+
+```bash
+pip install "rag-plumber @ git+https://github.com/OWNER/rag-plumber"
+
+ragplumber init-toy toy && cd toy        # three questions, no models or network needed
+ragplumber keys build -c toy.yaml        # freeze gold claims into an answer key
+ragplumber probe -c toy.yaml             # search the whole corpus for every gold claim
+ragplumber run -c toy.yaml               # retrieve and answer
+ragplumber score -c toy.yaml             # judge verdicts (cached), ledgers and summary
+ragplumber causes -c toy.yaml            # a likely cause for each lost claim
+ragplumber repair -c toy.yaml            # the repair test
+ragplumber judge-check -c toy.yaml       # judge report card
+ragplumber report runs/toy               # runs/toy/report.html
+```
+
+The toy example uses a rule-based judge and a scripted pipeline, so every label, cause and repair result is known
+in advance. Its judge fails the negation test on purpose: the report card is meant to catch that.
+
+### On a real dataset (Qasper)
+
+```bash
+pip install "rag-plumber[embeddings,local-judge] @ git+https://github.com/OWNER/rag-plumber"
+# Download qasper-dev-v0.3.json from the Qasper release, then:
+ragplumber prepare qasper --source qasper-dev-v0.3.json --out data/qasper --n 100
+ragplumber run -c configs/qasper_mmr_k5.yaml --dry-run      # prints LLM and judge call counts first
+```
+
+The example configs use a local Ollama model for answers and Qwen2.5-7B (4-bit, GPU) as the judge; any
+OpenAI-compatible endpoint works for either. Every command takes `--dry-run`, and every judge verdict is cached in
+SQLite, so a rerun or a new config only pays for claim-text pairs it has not seen.
+
+```bash
+ragplumber replay -c configs/qasper_mmr_k5.yaml --selector "mmr:k=8,lambda=0.3"   # no RAG LLM calls
+ragplumber report runs/qasper_mmr_k5 runs/qasper_sim_k5    # two full runs; the first is the baseline
+```
+
+## How it works
+
+1. **Generate.** Your pipeline returns candidates (top-K by similarity), final chunks (what the selector or reranker
+   keeps, always a subset of the candidates) and an answer per persona. Adapters exist for a simple built-in
+   pipeline and LangChain; anything that implements `candidates`, `select` and `answer` works.
+2. **Score.** The judge splits gold answers into atomic claims once (frozen in the answer key) and checks each claim
+   against the corpus, the candidates, the final chunks and the answer. Answer claims are checked against the
+   reference and the final chunks.
+3. **Report.** The verdicts reduce to stage labels, metrics, causes and comparisons with no further model calls.
+4. **Verify.** The repair test re-asks a seeded sample of questions with the evidence put back (k fixed; the
+   lowest-ranked chunk that supports no gold claim is replaced, or the evidence is moved to the front when it was
+   retrieved but unused), alongside a control rerun and a placebo swap.
+
+| Gold-claim label | Meaning | What to fix |
+| --- | --- | --- |
+| `missing_from_corpus` | the corpus probe can't find it (an upper bound) | Data coverage |
+| `not_retrieved` | in the corpus, not in the candidates | Embeddings, chunking, query |
+| `dropped_at_consolidation` | in the candidates, not in the final chunks | Selector, reranker, final k |
+| `retrieved_not_used` | in the final chunks, not in the answer | Prompt, model, context order |
+| `answered` | in the final chunks and in the answer | Nothing |
+| `answered_from_model` | in the answer but not in the final chunks | Grounding risk |
+
+Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design is in [docs/design.md](docs/design.md).
+
+## Limitations
+
+- **The judge is an LLM.** Every number inherits its errors. Run `judge-check` on your data before trusting a
+  report, and spot-check verdicts by hand (`judge-check --export 50`, then `--import`).
+- **Missing-from-corpus is an upper bound.** The probe can miss a claim that is in the corpus; its sensitivity is
+  reported beside it.
+- **Causes are heuristics.** They point at a likely reason; the repair test is what verifies a stage.
+- **Single-shot pipelines only.** Query rewriting, multi-hop retrieval and agents break the nested-stage model.
+- **Small samples are noisy.** Every metric ships with its question count and every difference with an interval.
+  A change whose interval crosses zero is reported as within noise.
+
+## Credits
+
+The claim-level approach builds on RAGChecker (Ru et al., 2024). Stage labels map to the failure points of Barnett
+et al. (2024). The public dataset is Qasper (Dasigi et al., 2021), used under CC BY 4.0; this repository ships
+loaders and document IDs, not the papers.
+
+- Dasigi, P., Lo, K., Beltagy, I., Cohan, A., Smith, N. A., and Gardner, M. (2021). A Dataset of
+  Information-Seeking Questions and Answers Anchored in Research Papers. NAACL.
+- Barnett, S., Kurniawan, S., Thudumu, S., Brannelly, Z., and Abdelrazek, M. (2024). Seven Failure Points When
+  Engineering a Retrieval Augmented Generation System. CAIN.
+- Ru, D., et al. (2024). RAGChecker: A Fine-grained Framework for Diagnosing Retrieval-Augmented Generation.
+  NeurIPS Datasets and Benchmarks.
+
+To cite RAG Plumber, see [CITATION.cff](CITATION.cff). Released under the [MIT License](LICENSE).
