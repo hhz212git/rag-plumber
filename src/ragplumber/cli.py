@@ -396,7 +396,7 @@ def prepare_qasper_cmd(
     source: Path = typer.Option(..., exists=True, help="Qasper release JSON, e.g. qasper-dev-v0.3.json"),
     out: Path = typer.Option(Path("data/qasper"), help="Output directory"),
     n: int = typer.Option(100, help="Questions to sample"),
-    seed: int = typer.Option(267),
+    seed: int = typer.Option(42),
     distractors: int = typer.Option(50, help="Extra papers with no sampled question"),
 ):
     """Sample free-form Qasper questions and write docs.jsonl plus a dataset file."""

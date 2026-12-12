@@ -39,7 +39,7 @@ def prepare_qasper(
     source_json: str | Path,
     out_dir: str | Path,
     n: int = 100,
-    seed: int = 267,
+    seed: int = 42,
     distractors: int = 50,
     min_words: int = 8,
     persona: str = "engineering",
