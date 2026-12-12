@@ -80,13 +80,29 @@ The judge is Qwen2.5-7B-Instruct. Run it one of two ways:
 ragplumber ui            # opens http://localhost:8765 in your browser
 ```
 
-- **Choose questions.** Tick any of the 75 questions, or use search, select all or 5 at random. Only questions with
-  gold answers can be run, so the 30 test questions without one are listed but can't be selected. A panel checks
-  that the corpus, reader and judge are ready and shows the fix for anything that isn't, and the run button shows
-  the most reader and judge calls the run can make.
-- **Follow each step.** The steps are drawn as a pipe that fills as each one completes, with live counts, a log and
-  a cancel button. If a step fails, its section turns red and the page says how to fix it.
-- **Read the dashboard.** It opens when the run finishes. Past runs stay listed and can be reopened.
+The screenshots below come from a real 5-question run with the Cohere reader and the Ollama judge on a Mac.
+
+**Choose questions.** Tick any of the 75 questions, or use search, select all or 5 at random. Click a question to see
+its gold answer. A panel checks that the corpus, reader and judge are ready and shows the fix for anything that
+isn't, and the run button shows the most reader and judge calls the run can make.
+
+![Choosing 5 of the 75 questions, with the readiness checks all passing](docs/img/ui_select.png)
+
+Only questions with gold answers can be run, so the 30 test questions without one are listed at the end but can't be
+selected.
+
+![The 30 test questions without a gold answer, greyed out and unselectable](docs/img/ui_no_gold.png)
+
+**Follow each step.** The steps are drawn as a pipe that fills as each one completes, with live counts, a log and a
+cancel button. If a step fails, its section turns red and the page says how to fix it.
+
+![The run in progress: gold claims extracted, the corpus searched, 2 of 5 questions answered](docs/img/ui_progress.png)
+
+**Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, the
+funnel of where they were lost and what the repair test recovered, then the failure table and per-question detail.
+Past runs stay listed and can be reopened.
+
+![The dashboard for the finished run, with the questions and the verified funnel](docs/img/ui_dashboard.png)
 
 Every step is resumable, so a failed or cancelled run continues where it stopped. Each run gets its own folder
 under `runs/` with its questions and config, and the app listens on localhost only.

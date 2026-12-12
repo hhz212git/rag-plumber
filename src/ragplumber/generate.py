@@ -58,5 +58,5 @@ def generate_run(
             row["latency"][persona] = round(time.time() - t0, 3)
         append_jsonl(run_path, row)
         done[qid] = row
-        log(f"{qid} generated")
+        log(f"question {qid} answered")
     return done

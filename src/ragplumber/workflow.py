@@ -74,6 +74,11 @@ STEP_IDS = tuple(s.id for s in STEPS)
 OPTIONAL = {"repair", "judge_check"}
 
 
+def _n(count: int, noun: str) -> str:
+    """'1 question', '2 questions'."""
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
 class Cancelled(Exception):
     pass
 
@@ -135,7 +140,7 @@ def step_keys(cfg: Config, progress: Progress) -> dict:
     v = build_verdicts(cfg)
     key = build_answer_key(ds, v, cfg.key_path, log=progress.logger("keys", r"gold claims$"))
     n = sum(len(c) for e in key.values() for c in e["claims"].values())
-    progress.finish("keys", f"{n} gold claims from {len(key)} questions")
+    progress.finish("keys", f"{_n(n, 'gold claim')} from {_n(len(key), 'question')}")
     return key
 
 
@@ -157,7 +162,7 @@ def step_probe(cfg: Config, progress: Progress) -> dict:
     )
     found = sum(r["found"] for e in coverage.values() for rs in e.values() for r in rs)
     total = sum(len(rs) for e in coverage.values() for rs in e.values())
-    progress.finish("probe", f"{found} of {total} gold claims found in the corpus")
+    progress.finish("probe", f"{found} of {_n(total, 'gold claim')} found in the corpus")
     return coverage
 
 
@@ -183,9 +188,9 @@ def step_run(cfg: Config, progress: Progress, limit: int = 0) -> list[dict]:
         personas,
         cfg.pipeline.candidates_k,
         qids,
-        log=progress.logger("run", r" generated$"),
+        log=progress.logger("run", r"^question \S+ answered$"),
     )
-    progress.finish("run", f"{len(rows)} questions answered")
+    progress.finish("run", f"{_n(len(rows), 'question')} answered")
     return rows
 
 
@@ -241,7 +246,7 @@ def step_causes(cfg: Config, progress: Progress):
     table = cause_table(gold)
     table.to_csv(files.causes, index=False)
     lost = int((gold["causes"] != "").sum())
-    progress.finish("causes", f"causes for {lost} lost claims")
+    progress.finish("causes", f"causes for {_n(lost, 'lost claim')}")
     return table
 
 
@@ -301,7 +306,7 @@ def step_repair(cfg: Config, progress: Progress, sample: int = 0, n_boot: int = 
     ledger.to_parquet(files.repair_ledger, index=False)
     summary = repair_summary(ledger, gold, n_boot=n_boot, seed=cfg.repair.seed)
     write_json(files.repair_summary, summary)
-    progress.finish("repair", f"{len(rows)} repair answers across {len(summary)} stages")
+    progress.finish("repair", f"{_n(len(rows), 'repair answer')} across {_n(len(summary), 'stage')}")
     return summary
 
 
@@ -331,7 +336,8 @@ def step_report(cfg: Config, progress: Progress, n_boot: int = 2000):
 
     progress.start("report", None)
     path = build_report([cfg.run_dir], cfg.run_dir / "report.html", n_boot=n_boot)
-    progress.finish("report", str(path))
+    progress.log(f"report written to {path}")
+    progress.finish("report", f"dashboard ready ({path.name})")
     return path
 
 
