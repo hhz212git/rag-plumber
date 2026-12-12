@@ -47,7 +47,12 @@ class OpenAICompatibleLLM:
                 if r.status_code in (429, 500, 502, 503, 504) and attempt < self.retries - 1:
                     time.sleep(2**attempt * 2)
                     continue
-                r.raise_for_status()
+                if r.is_error:
+                    raise httpx.HTTPStatusError(
+                        f"{r.status_code} from {self.base_url} for model {self.model!r}: {r.text[:300]}",
+                        request=r.request,
+                        response=r,
+                    )
                 if self.pause:
                     time.sleep(self.pause)
                 return r.json()["choices"][0]["message"]["content"] or ""
