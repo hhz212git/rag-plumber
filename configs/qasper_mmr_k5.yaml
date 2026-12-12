@@ -1,0 +1,40 @@
+# Qasper sample, mmr_k5. Prepare the data first:
+#   ragplumber prepare qasper --source qasper-dev-v0.3.json --out data/qasper --n 100
+# Paths resolve against this file's folder (configs/).
+name: qasper_mmr_k5
+dataset: ../data/qasper/qasper_100.jsonl
+corpus:
+  loader: qasper
+  path: ../data/qasper/docs.jsonl
+  chunking: {size: 1000, overlap: 150}
+pipeline:
+  adapter: simple
+  embedding: multi-qa-mpnet-base-dot-v1      # needs the [embeddings] extra
+  candidates_k: 20
+  selector: {type: mmr, k: 5, lambda: 0.5}
+  personas:
+    engineering: prompts/engineering.txt
+  sentence_range: {engineering: [3, 5]}
+  llm:
+    # Any OpenAI-compatible endpoint. Local Ollama shown; for a hosted API set base_url, model and api_key_env.
+    provider: openai_compatible
+    base_url: http://localhost:11434/v1
+    model: llama3.1:8b
+    api_key_env: null
+    temperature: 0
+judge:
+  # Local Qwen2.5-7B in 4-bit on a GPU (needs the [local-judge] extra).
+  # For a laptop, use Ollama instead: {provider: openai_compatible, base_url: http://localhost:11434/v1, model: qwen2.5:7b-instruct}
+  provider: hf_local
+  model: Qwen/Qwen2.5-7B-Instruct
+  quantize: 4bit
+  prompt_version: v1
+probe: {k: 20}
+repair:
+  sample: 30
+  stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
+  controls: [rerun, placebo]
+  seed: 7
+output_dir: ../runs
+cache_path: ../cache/verdicts.sqlite
+keys_dir: ../keys

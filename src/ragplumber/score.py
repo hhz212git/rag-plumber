@@ -63,12 +63,12 @@ def score_run(
         if qid in done:
             continue
         if qid not in key:
-            log(f"q{qid}: not in the answer key, skipped")
+            log(f"{qid}: not in the answer key, skipped")
             continue
         t0, calls0 = time.time(), verdicts.calls
         out = score_question(row, dataset[qid], key[qid], verdicts, refusal)
         out["secs"] = round(time.time() - t0, 2)
         append_jsonl(scores_path, out)
         done[qid] = out
-        log(f"q{qid} scored ({verdicts.calls - calls0} judge calls, {out['secs']}s)")
+        log(f"{qid} scored ({verdicts.calls - calls0} judge calls, {out['secs']}s)")
     return done

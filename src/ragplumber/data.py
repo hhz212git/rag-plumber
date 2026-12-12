@@ -54,7 +54,7 @@ def build_answer_key(
             entry["flags"][persona] = [""] * len(claims)
         key[qid] = entry
         write_json(path, key)
-        log(f"q{qid}: " + ", ".join(f"{p} {len(c)}" for p, c in entry["claims"].items()) + " gold claims")
+        log(f"{qid}: " + ", ".join(f"{p} {len(c)}" for p, c in entry["claims"].items()) + " gold claims")
     if failed:
         log(f"claim extraction failed for {len(failed)} answers; rerun to retry: {failed[:10]}")
     return key

@@ -31,5 +31,5 @@ def probe_key(key: dict[str, dict], store, verdicts: Verdicts, k: int, path: str
         }
         write_json(path, coverage)
         found = [r["found"] for rs in coverage[qid].values() for r in rs]
-        log(f"q{qid}: {sum(found)}/{len(found)} gold claims found in corpus")
+        log(f"{qid}: {sum(found)}/{len(found)} gold claims found in corpus")
     return coverage

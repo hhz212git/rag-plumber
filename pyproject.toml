@@ -56,6 +56,9 @@ extend-exclude = ["docs", "examples"]
 select = ["E", "F", "I", "B", "UP", "SIM"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/ragplumber/cli.py" = ["B008"]  # typer declares options as call defaults
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

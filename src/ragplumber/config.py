@@ -141,7 +141,8 @@ class Config(_Model):
         return p.read_text(encoding="utf-8") if p.suffix in {".txt", ".md"} and p.exists() else spec
 
     def config_hash(self) -> str:
-        payload = self.model_dump(mode="json", exclude={"base_dir"})
+        """Hash of the settings that change generated answers or verdicts (not repair, causes or paths)."""
+        payload = self.model_dump(mode="json", include={"dataset", "corpus", "pipeline", "judge"})
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
