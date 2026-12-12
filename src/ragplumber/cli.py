@@ -144,6 +144,58 @@ def summarize(config: Path = ConfigOpt):
     _print_json(build_ledgers(_cfg(config), log=typer.echo)["summary"])
 
 
+@app.command()
+def replay(
+    config: Path = ConfigOpt,
+    selector: str = typer.Option(..., help="e.g. similarity:k=5 or mmr:k=8,lambda=0.3"),
+    n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
+):
+    """Re-pick final chunks from the saved candidates (no RAG LLM calls) and compare retrieval with the base run."""
+    from .compare import compare as compare_frames
+    from .compare import format_table
+    from .config import SelectorCfg
+    from .embeddings import build_embedder
+    from .factory import build_verdicts
+    from .replay import replay_frames, replay_run
+    from .runs import load_artifacts, load_ledgers
+
+    cfg = _cfg(config)
+    sel = SelectorCfg.parse(selector)
+    a = load_artifacts(cfg)
+    out_dir = cfg.run_dir.parent / f"{cfg.name}__replay_{sel.label()}"
+    rows = replay_run(
+        a["run"],
+        a["dataset"],
+        a["key"],
+        build_verdicts(cfg),
+        sel,
+        build_embedder(cfg.pipeline.embedding),
+        out_dir / "replay.jsonl",
+        log=typer.echo,
+    )
+    base = load_ledgers(cfg.run_dir)
+    table = compare_frames(base, replay_frames(rows, a["dataset"], a["key"]), n_boot=n_boot)
+    table.to_csv(out_dir / "comparison.csv", index=False)
+    typer.echo(format_table(table, cfg.pipeline.selector.label(), sel.label()))
+
+
+@app.command()
+def compare(
+    run_a: Path = typer.Argument(..., exists=True, file_okay=False, help="Baseline run directory"),
+    run_b: Path = typer.Argument(..., exists=True, file_okay=False, help="Candidate run directory"),
+    n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
+    seed: int = typer.Option(0),
+):
+    """Paired comparison of two runs on the same questions, with 95% intervals on every difference."""
+    from .compare import compare as compare_frames
+    from .compare import format_table
+    from .runs import load_ledgers
+
+    table = compare_frames(load_ledgers(run_a), load_ledgers(run_b), n_boot=n_boot, seed=seed)
+    table.to_csv(run_b / f"comparison_vs_{run_a.name}.csv", index=False)
+    typer.echo(format_table(table, run_a.name, run_b.name))
+
+
 @app.command("init-toy")
 def init_toy(directory: Path = typer.Argument(Path("toy"), help="Where to write the toy example")):
     """Write the three-question toy example (no models or network needed)."""
