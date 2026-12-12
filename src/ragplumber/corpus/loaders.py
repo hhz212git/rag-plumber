@@ -7,7 +7,7 @@ from pathlib import Path
 from ..config import CorpusCfg
 from ..io import read_jsonl
 from ..types import Chunk
-from .chunking import split_text
+from .chunking import splitter_fn
 
 
 def load_folder(path: str | Path) -> list[dict]:
@@ -27,18 +27,33 @@ def load_folder(path: str | Path) -> list[dict]:
 
 
 def load_docs_jsonl(path: str | Path) -> list[dict]:
-    """One ``{"doc_id", "text", "source"?}`` per line (what ``ragplumber prepare qasper`` writes)."""
+    """One ``{"doc_id", "text", "source"?, "group"?}`` per line (what ``ragplumber prepare`` writes).
+
+    Records that share a ``group`` (the pages of one paper) are chunked separately but indexed as one document.
+    """
     return [
-        {"doc_id": str(r["doc_id"]), "text": r["text"], "source": r.get("source", "")}
+        {
+            "doc_id": str(r["doc_id"]),
+            "text": r["text"],
+            "source": r.get("source", ""),
+            "group": r.get("group"),
+        }
         for r in read_jsonl(path)
     ]
 
 
-def chunk_documents(docs: list[dict], size: int = 1000, overlap: int = 150) -> list[Chunk]:
-    chunks = []
+def chunk_documents(
+    docs: list[dict], size: int = 1000, overlap: int = 150, splitter: str = "builtin"
+) -> list[Chunk]:
+    """Split every record on its own; chunks of records in the same ``group`` share one doc id and a running index."""
+    split = splitter_fn(splitter)
+    chunks, next_index = [], {}
     for d in docs:
-        for i, text in enumerate(split_text(d["text"], size, overlap)):
-            chunks.append(Chunk(d["doc_id"], f"{d['doc_id']}#{i}", text, d.get("source", ""), i))
+        doc_id = d.get("group") or d["doc_id"]
+        for text in split(d["text"], size, overlap):
+            i = next_index.get(doc_id, 0)
+            next_index[doc_id] = i + 1
+            chunks.append(Chunk(doc_id, f"{doc_id}#{i}", text, d.get("source", ""), i))
     return chunks
 
 
@@ -52,10 +67,10 @@ def load_corpus(cfg: CorpusCfg, base: Path) -> list[Chunk]:
     path = Path(cfg.path) if Path(cfg.path).is_absolute() else base / cfg.path
     if cfg.loader == "folder":
         docs = load_folder(path)
-    elif cfg.loader in {"jsonl", "qasper"}:
+    elif cfg.loader in {"jsonl", "qasper", "genai_rag"}:
         docs = load_docs_jsonl(path)
     else:
         raise ValueError(f"unknown corpus loader {cfg.loader!r}")
     if not docs:
         raise ValueError(f"no documents found at {path}")
-    return chunk_documents(docs, cfg.chunking.size, cfg.chunking.overlap)
+    return chunk_documents(docs, cfg.chunking.size, cfg.chunking.overlap, cfg.chunking.splitter)

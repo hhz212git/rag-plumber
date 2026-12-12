@@ -1,0 +1,46 @@
+# GenAI RAG corpus, final configuration: similarity top-5, engineering prompt, strict-length marketing prompt.
+# Prepare the data first (downloads the corpus; needs the [genai-rag] extra):
+#   ragplumber prepare genai-rag --out data/genai_rag
+# Paths resolve against this file's folder (configs/).
+name: genai_rag_final
+dataset: ../data/genai_rag/genai_rag_validation.jsonl
+corpus:
+  loader: genai_rag
+  path: ../data/genai_rag/docs.jsonl
+  chunking: {size: 1000, overlap: 150, splitter: langchain}
+pipeline:
+  adapter: simple
+  embedding: multi-qa-mpnet-base-dot-v1      # needs the [embeddings] extra
+  candidates_k: 20
+  selector: {type: similarity, k: 5}
+  personas:
+    engineering: prompts/engineering.txt
+    marketing: prompts/marketing.txt
+  sentence_range: {engineering: [3, 5], marketing: [1, 2]}
+  llm:
+    # Cohere command-a through its OpenAI-compatible endpoint. Set COHERE_API_KEY in your environment.
+    # Any OpenAI-compatible endpoint works, e.g. a local Ollama: base_url http://localhost:11434/v1, model llama3.1:8b.
+    provider: openai_compatible
+    base_url: https://api.cohere.ai/compatibility/v1
+    model: command-a-03-2025
+    api_key_env: COHERE_API_KEY
+    temperature: 0
+    max_tokens: 1024
+    pause: 3                                 # trial keys are rate-limited
+judge:
+  # Qwen2.5-7B-Instruct in 4-bit on an NVIDIA GPU (needs the [local-judge] extra; a Colab T4 works).
+  # Without a GPU, serve the same model with Ollama and use:
+  #   {provider: openai_compatible, base_url: http://localhost:11434/v1, model: qwen2.5:7b-instruct, api_key_env: null}
+  provider: hf_local
+  model: Qwen/Qwen2.5-7B-Instruct
+  quantize: 4bit
+  prompt_version: v1
+probe: {k: 20}
+repair:
+  sample: 30
+  stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
+  controls: [rerun, placebo]
+  seed: 7
+output_dir: ../runs
+cache_path: ../cache/verdicts.sqlite
+keys_dir: ../keys

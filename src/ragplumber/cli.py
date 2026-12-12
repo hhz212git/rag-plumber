@@ -13,7 +13,7 @@ app = typer.Typer(
     add_completion=False, no_args_is_help=True, help="Find where facts leak out of a RAG pipeline."
 )
 keys_app = typer.Typer(no_args_is_help=True, help="Build and inspect the frozen answer key.")
-prepare_app = typer.Typer(no_args_is_help=True, help="Prepare public datasets.")
+prepare_app = typer.Typer(no_args_is_help=True, help="Download and prepare datasets.")
 app.add_typer(keys_app, name="keys")
 app.add_typer(prepare_app, name="prepare")
 
@@ -404,6 +404,30 @@ def prepare_qasper_cmd(
 
     docs, ds = prepare_qasper(source, out, n=n, seed=seed, distractors=distractors)
     typer.echo(f"wrote {docs} and {ds}")
+
+
+@prepare_app.command("genai-rag")
+def prepare_genai_rag_cmd(
+    out: Path = typer.Option(Path("data/genai_rag"), help="Output directory"),
+    pause: float = typer.Option(0.5, help="Seconds between downloads"),
+):
+    """Download the GenAI RAG corpus (36 arXiv papers, Wikipedia, blogs, enterprise pages) and its question sets."""
+    from .corpus.genai_rag import prepare_genai_rag
+
+    report = prepare_genai_rag(out, pause=pause, log=typer.echo)
+    ref = report["reference_chunks"]
+    typer.echo("")
+    typer.echo("| source | chunks | original build |")
+    typer.echo("| --- | --- | --- |")
+    for k in ("agent_post", "arxiv", "wikipedia", "blogs", "enterprise", "total"):
+        typer.echo(f"| {k} | {report['chunks'].get(k, 0)} | {ref[k]} |")
+    if report["failed"]:
+        typer.echo(f"\n{len(report['failed'])} sources failed; rerun to retry (finished downloads are kept):")
+        for f in report["failed"]:
+            typer.echo(f"  {f}")
+    typer.echo(
+        f"\nwrote {out}/docs.jsonl, genai_rag_validation.jsonl (75 questions) and genai_rag_test.jsonl (30 questions)"
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -6,7 +6,7 @@
 
 **Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.**
 
-<!-- TODO(M8): replace with the Qasper funnel from `ragplumber report` once results/ is committed -->
+<!-- TODO: replace with the GenAI RAG funnel from `ragplumber report runs/genai_rag_final` -->
 ![Verified funnel on the toy example](docs/img/funnel_toy.png)
 
 *The toy example's verified funnel. Blue: the share of gold claims lost at each stage. Orange: the share that a
@@ -37,40 +37,46 @@ consolidation would raise claim recall from 0.43 to 0.57.
 
 ## Quickstart
 
+### Check the install (seconds, no models)
+
 ```bash
 pip install "rag-plumber @ git+https://github.com/OWNER/rag-plumber"
-
-ragplumber init-toy toy && cd toy        # three questions, no models or network needed
-ragplumber keys build -c toy.yaml        # freeze gold claims into an answer key
-ragplumber probe -c toy.yaml             # search the whole corpus for every gold claim
-ragplumber run -c toy.yaml               # retrieve and answer
-ragplumber score -c toy.yaml             # judge verdicts (cached), ledgers and summary
-ragplumber causes -c toy.yaml            # a likely cause for each lost claim
-ragplumber repair -c toy.yaml            # the repair test
-ragplumber judge-check -c toy.yaml       # judge report card
-ragplumber report runs/toy               # runs/toy/report.html
+ragplumber init-toy toy && cd toy
+for step in "keys build" probe run score causes repair judge-check; do ragplumber $step -c toy.yaml; done
+ragplumber report runs/toy                 # opens as runs/toy/report.html
 ```
 
-The toy example uses a rule-based judge and a scripted pipeline, so every label, cause and repair result is known
-in advance. Its judge fails the negation test on purpose: the report card is meant to catch that.
+The toy is a three-question test fixture with a scripted pipeline and a rule-based judge, built so every label,
+cause and repair result is known in advance. It checks that the tool works; it says nothing about a real system.
 
-### On a real dataset (Qasper)
+### The GenAI RAG benchmark
+
+The main example is a RAG system over **4,600 chunks** from 36 arXiv papers on RAG and LLMs, 10 Wikipedia pages,
+9 blog posts and 5 enterprise RAG pages, evaluated on **75 questions with gold answers for two personas**: an
+engineering team (3-5 technical sentences) and a marketing team (1-2 plain sentences). See
+[the dataset card](src/ragplumber/datasets/genai_rag/README.md).
 
 ```bash
-pip install "rag-plumber[embeddings,local-judge] @ git+https://github.com/OWNER/rag-plumber"
-# Download qasper-dev-v0.3.json from the Qasper release, then:
-ragplumber prepare qasper --source qasper-dev-v0.3.json --out data/qasper --n 100
-ragplumber run -c configs/qasper_mmr_k5.yaml --dry-run      # prints LLM and judge call counts first
+pip install "rag-plumber[genai-rag,embeddings,local-judge] @ git+https://github.com/OWNER/rag-plumber"
+ragplumber prepare genai-rag --out data/genai_rag      # downloads the documents; prints chunk counts
+export COHERE_API_KEY=...                               # the reader; any OpenAI-compatible endpoint works
+
+C=configs/genai_rag_final.yaml
+ragplumber keys build -c $C                             # freeze the gold claims (judge)
+ragplumber run -c $C --dry-run                          # call counts before spending anything
+ragplumber probe -c $C && ragplumber run -c $C && ragplumber score -c $C
+ragplumber causes -c $C && ragplumber repair -c $C && ragplumber judge-check -c $C
+ragplumber report runs/genai_rag_final
 ```
 
-The example configs use a local Ollama model for answers and Qwen2.5-7B (4-bit, GPU) as the judge; any
-OpenAI-compatible endpoint works for either. Every command takes `--dry-run`, and every judge verdict is cached in
-SQLite, so a rerun or a new config only pays for claim-text pairs it has not seen.
+Two configs ship with it: `genai_rag_baseline` (MMR, 5 of 20 candidates, lambda 0.5) and `genai_rag_final`
+(similarity top-5 with a strict-length marketing prompt). Compare them on the same questions with
+`ragplumber report runs/genai_rag_baseline runs/genai_rag_final`, or test another selector for free with
+`ragplumber replay -c configs/genai_rag_baseline.yaml --selector "mmr:k=5,lambda=0.8"`.
 
-```bash
-ragplumber replay -c configs/qasper_mmr_k5.yaml --selector "mmr:k=8,lambda=0.3"   # no RAG LLM calls
-ragplumber report runs/qasper_mmr_k5 runs/qasper_sim_k5    # two full runs; the first is the baseline
-```
+The judge is Qwen2.5-7B-Instruct in 4-bit, which needs an NVIDIA GPU (a free Colab T4 works; see the Colab badge).
+On a Mac, serve the same model with Ollama and point the config's `judge` block at it, as the config comments show.
+Every judge verdict is cached in SQLite, so reruns and new configs only pay for claim-text pairs they haven't seen.
 
 ## How it works
 
@@ -103,6 +109,9 @@ Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design i
 - **Missing-from-corpus is an upper bound.** The probe can miss a claim that is in the corpus; its sensitivity is
   reported beside it.
 - **Causes are heuristics.** They point at a likely reason; the repair test is what verifies a stage.
+- **Live web pages drift.** The corpus is rebuilt from arXiv, Wikipedia and live web pages, so a rebuild can differ
+  by a few chunks from the original 4,648; `prepare genai-rag` prints both counts and keeps raw downloads so later
+  rebuilds stay identical.
 - **Single-shot pipelines only.** Query rewriting, multi-hop retrieval and agents break the nested-stage model.
 - **Small samples are noisy.** Every metric ships with its question count and every difference with an interval.
   A change whose interval crosses zero is reported as within noise.
@@ -110,8 +119,12 @@ Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design i
 ## Credits
 
 The claim-level approach builds on RAGChecker (Ru et al., 2024). Stage labels map to the failure points of Barnett
-et al. (2024). The public dataset is Qasper (Dasigi et al., 2021), used under CC BY 4.0; this repository ships
-loaders and document IDs, not the papers.
+et al. (2024).
+
+The GenAI RAG questions and gold answers come from the final project of UC Berkeley MIDS DATASCI 267 (Generative
+AI), published here with the instructor's permission. The corpus documents belong to their authors and are not
+redistributed: `ragplumber prepare genai-rag` downloads them from arXiv, Wikipedia (CC BY-SA) and the original web
+pages. Qasper (Dasigi et al., 2021, CC BY 4.0) is supported as a second dataset with `ragplumber prepare qasper`.
 
 - Dasigi, P., Lo, K., Beltagy, I., Cohan, A., Smith, N. A., and Gardner, M. (2021). A Dataset of
   Information-Seeking Questions and Answers Anchored in Research Papers. NAACL.

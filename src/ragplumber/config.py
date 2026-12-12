@@ -21,10 +21,11 @@ class _Model(BaseModel):
 class ChunkingCfg(_Model):
     size: int = 1000
     overlap: int = 150
+    splitter: Literal["builtin", "langchain"] = "builtin"
 
 
 class CorpusCfg(_Model):
-    loader: str = "folder"  # folder | jsonl | qasper
+    loader: str = "folder"  # folder | jsonl | qasper | genai_rag
     path: str | None = None
     chunking: ChunkingCfg = ChunkingCfg()
     options: dict = Field(default_factory=dict)

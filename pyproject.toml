@@ -35,7 +35,8 @@ embeddings = ["sentence-transformers>=3.0"]
 langchain = ["langchain-core>=0.3", "langchain-qdrant>=0.2", "langchain-huggingface>=0.1", "qdrant-client>=1.9"]
 local-judge = ["transformers>=4.44", "accelerate>=0.33", "bitsandbytes>=0.43", "torch>=2.3"]
 qasper = ["datasets>=2.20"]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
+genai-rag = ["beautifulsoup4>=4.12", "pymupdf>=1.24", "langchain-text-splitters>=0.3"]
+dev = ["beautifulsoup4>=4.12", "pymupdf>=1.24", "langchain-text-splitters>=0.3", "pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pre-commit>=3.7"]
 
 [project.scripts]
 ragplumber = "ragplumber.cli:app"

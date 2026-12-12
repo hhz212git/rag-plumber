@@ -399,7 +399,9 @@ rag-plumber/
 
 The repo uses public data only, and never redistributes documents it is not licensed to share.
 
-**Primary dataset: Qasper.** [Qasper](https://huggingface.co/datasets/allenai/qasper) has 5,049 questions over 1,585 NLP papers, answered by NLP practitioners, under CC BY 4.0. It is a corpus of long research papers, and it labels evidence paragraphs, so retrieval can also be scored without the judge. v1 uses a fixed, seeded sample of 100 dev questions and their papers. Attribution goes in the README and in `CITATION.cff`.
+**Primary dataset: GenAI RAG.** 75 questions with gold answers for two personas (engineering and marketing) over 36 arXiv papers on RAG and LLMs, 10 Wikipedia pages, 9 blog posts and 5 enterprise RAG pages (about 4,600 chunks), from the UC Berkeley MIDS DATASCI 267 final project and published with the instructor's permission. The questions ship with the package; `ragplumber prepare genai-rag` downloads the documents, since they are not ours to redistribute. Two personas mean the persona features are tested on real data, not only on the toy.
+
+**Second dataset: Qasper.** [Qasper](https://huggingface.co/datasets/allenai/qasper) has 5,049 questions over 1,585 NLP papers, answered by NLP practitioners, under CC BY 4.0. It labels evidence paragraphs, so retrieval can also be scored without the judge. `ragplumber prepare qasper` builds a fixed, seeded sample of 100 dev questions and their papers.
 
 **Second dataset (MMR study, later):** a corpus of short documents, so the study can test whether MMR only hurts on long ones. Candidates are picked and their licenses checked in M8.
 
@@ -523,5 +525,5 @@ The biggest risk is judge time on free hardware; the biggest design question is 
 | Claim extraction quality | Bad gold claims skew every metric | Frozen, reviewable answer key; review flags on vague claims; extraction prompt tested in the report card |
 | Pipelines outside v1 | Query rewriting, hybrid search and agents break the nested-stage model | Document the limit; candidates must contain the final chunks; revisit after v0.1 |
 | Qasper fit | Many Qasper answers are short or yes/no, which give few claims | Sample only questions with free-form answers; report the claim count per question |
-| Persona design on Qasper | Qasper has one answer style, so persona features go untested | v1 uses one persona on Qasper; the toy dataset tests two |
+| Persona design on Qasper | Qasper has one answer style, so persona features go untested | Use GenAI RAG (two personas) as the primary dataset; one persona on Qasper |
 | Name availability | rag-plumber and ragplumber had no GitHub repos and were free on PyPI on 2026-12-10; that can change before launch | Reserve both names in M0 |

@@ -1,6 +1,9 @@
-"""A dependency-free recursive character splitter (same idea as LangChain's RecursiveCharacterTextSplitter)."""
+"""Text splitters: a dependency-free recursive character splitter (the same idea as LangChain's
+RecursiveCharacterTextSplitter), and LangChain's own splitter when exact parity with a LangChain build matters."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 SEPARATORS = ("\n\n", "\n", ". ", " ", "")
 
@@ -38,3 +41,23 @@ def split_text(text: str, size: int = 1000, overlap: int = 150) -> list[str]:
     if overlap >= size:
         raise ValueError("chunk overlap must be smaller than chunk size")
     return _merge(_split(text, size, SEPARATORS), size, overlap)
+
+
+def langchain_split_text(text: str, size: int = 1000, overlap: int = 150) -> list[str]:
+    """LangChain's RecursiveCharacterTextSplitter with the same separators (needs langchain-text-splitters)."""
+    try:
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+    except ImportError as e:  # pragma: no cover
+        raise ImportError('chunking.splitter "langchain" needs: pip install "rag-plumber[genai-rag]"') from e
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=size, chunk_overlap=overlap, separators=list(SEPARATORS)
+    )
+    return splitter.split_text(text)
+
+
+def splitter_fn(name: str) -> Callable[[str, int, int], list[str]]:
+    if name == "builtin":
+        return split_text
+    if name == "langchain":
+        return langchain_split_text
+    raise ValueError(f"unknown splitter {name!r} (builtin | langchain)")

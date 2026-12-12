@@ -1,0 +1,128 @@
+{
+ "description": "Sources of the GenAI RAG corpus, in the order they are loaded. Documents are downloaded by `ragplumber prepare genai-rag`; their text is not redistributed here.",
+ "chunking": {
+  "size": 1000,
+  "overlap": 150,
+  "separators": [
+   "\n\n",
+   "\n",
+   ". ",
+   " ",
+   ""
+  ],
+  "splitter": "langchain"
+ },
+ "agent_post": {
+  "url": "https://lilianweng.github.io/posts/2023-06-23-agent/",
+  "classes": [
+   "post-content",
+   "post-title",
+   "post-header"
+  ]
+ },
+ "arxiv": [
+  "2005.11401",
+  "2104.07567",
+  "2104.09864",
+  "2105.03011",
+  "2106.09685",
+  "2203.02155",
+  "2203.15556",
+  "2211.09260",
+  "2211.12561",
+  "2212.09741",
+  "2305.14314",
+  "2305.18290",
+  "2306.15595",
+  "2309.08872",
+  "2309.15217",
+  "2310.06825",
+  "2310.11511",
+  "2311.08377",
+  "2312.05708",
+  "2401.06532",
+  "2401.17268",
+  "2402.01306",
+  "2402.19473",
+  "2406.04744",
+  "2312.10997",
+  "2410.12812",
+  "2410.15944",
+  "2411.16594",
+  "2404.00657",
+  "2601.07711",
+  "2507.09477",
+  "2506.10408",
+  "2605.05538",
+  "2604.14220",
+  "2606.12191",
+  "2604.01733"
+ ],
+ "wikipedia": [
+  {
+   "query": "Generative Artificial Intelligence",
+   "titles": [
+    "Generative AI",
+    "Generative artificial intelligence dependency",
+    "Generative pre-trained transformer",
+    "Interim Measures for the Management of Generative AI Services"
+   ]
+  },
+  {
+   "query": "Information Retrieval",
+   "titles": [
+    "Information retrieval",
+    "Evaluation measures (information retrieval)"
+   ]
+  },
+  {
+   "query": "Large Language Models",
+   "titles": [
+    "Large language model",
+    "List of large language models"
+   ]
+  },
+  {
+   "query": "Retrieval Augmented Generation",
+   "titles": [
+    "Retrieval-augmented generation",
+    "Vector database"
+   ]
+  }
+ ],
+ "blogs": {
+  "classes": [
+   "post-content",
+   "post-title",
+   "post-header",
+   "blog-post-hero-section",
+   "blog-post-content"
+  ],
+  "urls": [
+   "https://lilianweng.github.io/posts/2020-10-29-odqa/",
+   "https://lilianweng.github.io/posts/2023-03-15-prompt-engineering/",
+   "https://lilianweng.github.io/posts/2018-06-24-attention/",
+   "https://lilianweng.github.io/posts/2023-10-25-adv-attack-llm/",
+   "https://lilianweng.github.io/posts/2024-07-07-hallucination/",
+   "https://lilianweng.github.io/posts/2026-07-04-harness/",
+   "https://huyenchip.com/2025/01/16/ai-engineering-pitfalls.html",
+   "https://blog.langchain.com/the-rise-of-context-engineering/"
+  ]
+ },
+ "enterprise": [
+  "https://www.salesforce.com/ap/agentforce/what-is-rag",
+  "https://www.meilisearch.com/blog/rag-for-business",
+  "https://www.ibm.com/think/topics/retrieval-augmented-generation",
+  "https://www.oracle.com/artificial-intelligence/generative-ai/retrieval-augmented-generation-rag",
+  "https://blogs.nvidia.com/blog/what-is-retrieval-augmented-generation/"
+ ],
+ "reference_counts": {
+  "note": "Chunk counts from the original build (December 2026). Live web and Wikipedia pages drift, so a rebuild can differ slightly.",
+  "agent_post": 63,
+  "arxiv": 3843,
+  "wikipedia": 278,
+  "blogs": 373,
+  "enterprise": 91,
+  "total": 4648
+ }
+}
