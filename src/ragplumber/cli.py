@@ -196,6 +196,91 @@ def compare(
     typer.echo(format_table(table, run_a.name, run_b.name))
 
 
+@app.command()
+def causes(config: Path = ConfigOpt):
+    """Give every lost claim one or more rule-based causes (near miss, redundancy penalty, mid-context, ...)."""
+    from .causes import assign_causes, cause_table
+    from .factory import build_store, build_verdicts
+    from .runs import RunFiles, build_ledgers
+
+    cfg = _cfg(config)
+    led = build_ledgers(cfg, log=lambda *_: None)
+    gold = assign_causes(
+        led["gold"],
+        led["dataset"],
+        led["run"],
+        led["scores"],
+        led["coverage"],
+        build_store(cfg),
+        build_verdicts(cfg),
+        cfg.causes,
+        cfg.pipeline.candidates_k,
+        cfg.pipeline.sentence_range,
+        cfg.probe.k,
+    )
+    files = RunFiles(cfg.run_dir)
+    gold.to_parquet(files.gold_ledger, index=False)
+    table = cause_table(gold)
+    table.to_csv(cfg.run_dir / "causes.csv", index=False)
+    typer.echo(table.to_string(index=False))
+
+
+@app.command()
+def repair(
+    config: Path = ConfigOpt,
+    sample: int = typer.Option(0, help="Questions per stage (default: repair.sample in the config)"),
+    dry_run: bool = DryRun,
+    n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
+):
+    """The repair test: put the evidence back, re-run the LLM, and measure recovery net of control and placebo runs."""
+    import pandas as pd
+
+    from .factory import build_pipeline, build_verdicts
+    from .io import write_json
+    from .repair import format_summary, repair_ledger, repair_summary, run_repair, sample_questions
+    from .runs import RunFiles, load_artifacts
+
+    cfg = _cfg(config)
+    files = RunFiles(cfg.run_dir)
+    n = sample or cfg.repair.sample
+    a = load_artifacts(cfg)
+    gold = pd.read_parquet(files.gold_ledger)
+    arms = ("repair", *cfg.repair.controls)
+    if dry_run:
+        personas = {q: (cfg.repair.personas or [a["dataset"][q].reference]) for q in a["scores"]}
+        plan = {s: len(sample_questions(gold, s, personas, n, cfg.repair.seed)) for s in cfg.repair.stages}
+        _print_json(
+            {
+                "questions_per_stage": plan,
+                "arms": list(arms),
+                "rag_llm_calls_max": sum(plan.values()) * len(arms) * max(1, len(cfg.repair.personas or [1])),
+            }
+        )
+        return
+    rows = run_repair(
+        build_pipeline(cfg),
+        gold,
+        a["dataset"],
+        a["run"],
+        a["scores"],
+        a["key"],
+        a["coverage"],
+        build_verdicts(cfg),
+        cfg.repair.stages,
+        n,
+        cfg.repair.seed,
+        arms,
+        cfg.repair.personas,
+        files.repair,
+        log=typer.echo,
+    )
+    ledger = repair_ledger(rows)
+    ledger.to_parquet(files.repair_ledger, index=False)
+    summary = repair_summary(ledger, gold, n_boot=n_boot, seed=cfg.repair.seed)
+    write_json(files.repair_summary, summary)
+    typer.echo(format_summary(summary))
+
+
 @app.command("init-toy")
 def init_toy(directory: Path = typer.Argument(Path("toy"), help="Where to write the toy example")):
     """Write the three-question toy example (no models or network needed)."""
