@@ -34,6 +34,8 @@ consolidation would raise claim recall from 0.43 to 0.57.
 - **A judge report card.** Six perturbation tests show whether the LLM judge can be trusted on your data, including
   whether it gives vague claims credit too easily.
 - **One HTML report** that opens offline: funnel, failure table, repair results, comparison and a per-question view.
+- **A web app.** `ragplumber ui` lets you pick questions, follow each step as it runs and open the dashboard, with
+  checks that tell you what to set up first.
 
 ## Quickstart
 
@@ -56,41 +58,57 @@ The main example is a RAG system over **4,600 chunks** from 36 arXiv papers on R
 engineering team (3-5 technical sentences) and a marketing team (1-2 plain sentences). See
 [the dataset card](src/ragplumber/datasets/genai_rag/README.md).
 
-```bash
-pip install "rag-plumber[genai-rag,embeddings,local-judge] @ git+https://github.com/hhz212git/rag-plumber"
-ragplumber prepare genai-rag --out data/genai_rag      # downloads the documents; prints chunk counts
-export COHERE_API_KEY=...                               # the reader; any OpenAI-compatible endpoint works
+**1. Set up once.** You need Python 3.10 or newer, a reader model and a judge model.
 
-C=configs/genai_rag_final.yaml
-ragplumber keys build -c $C                             # freeze the gold claims (judge)
-ragplumber run -c $C --dry-run                          # call counts before spending anything
-ragplumber probe -c $C && ragplumber run -c $C && ragplumber score -c $C
-ragplumber causes -c $C && ragplumber repair -c $C && ragplumber judge-check -c $C
-ragplumber report runs/genai_rag_final
+```bash
+pip install "rag-plumber[genai-rag,embeddings] @ git+https://github.com/hhz212git/rag-plumber"
+ragplumber prepare genai-rag --out data/genai_rag      # downloads the documents; prints chunk counts
+read -s COHERE_API_KEY && export COHERE_API_KEY         # paste the reader's key, then press Enter
 ```
 
-### Or use the web app
+The reader is Cohere `command-a-03-2025`; any OpenAI-compatible endpoint works if you edit the config's `llm` block.
+The judge is Qwen2.5-7B-Instruct. Run it one of two ways:
+
+| Your machine | Judge setup | Config |
+| --- | --- | --- |
+| Mac, or no NVIDIA GPU | `brew install ollama && brew services start ollama && ollama pull qwen2.5:7b-instruct` | `genai_rag_ollama_judge` |
+| NVIDIA GPU (a free Colab T4 works; see the Colab badge) | add the `local-judge` extra to the install above | `genai_rag_final` |
+
+**2. Run it in the web app.**
 
 ```bash
 ragplumber ui            # opens http://localhost:8765 in your browser
 ```
 
-Choose a configuration and tick the questions to run. Only questions with gold answers can be run, so questions
-without one are listed but can't be selected. A panel checks that the corpus, reader and judge are ready, with the
-fix for anything that isn't, and the run button shows how many model calls the run can make. After you press run,
-each step fills a section of the pipe as it completes, with live counts, a log and a cancel button; when the last
-step finishes, the dashboard opens. Past runs stay listed, and every step is resumable, so a failed or cancelled run
-continues where it stopped. The app listens on localhost only.
+- **Choose questions.** Tick any of the 75 questions, or use search, select all or 5 at random. Only questions with
+  gold answers can be run, so the 30 test questions without one are listed but can't be selected. A panel checks
+  that the corpus, reader and judge are ready and shows the fix for anything that isn't, and the run button shows
+  the most reader and judge calls the run can make.
+- **Follow each step.** The steps are drawn as a pipe that fills as each one completes, with live counts, a log and
+  a cancel button. If a step fails, its section turns red and the page says how to fix it.
+- **Read the dashboard.** It opens when the run finishes. Past runs stay listed and can be reopened.
 
-Three configs ship with it: `genai_rag_baseline` (MMR, 5 of 20 candidates, lambda 0.5), `genai_rag_final`
-(similarity top-5 with a strict-length marketing prompt), and `genai_rag_ollama_judge` (the final configuration
-with the judge served by Ollama, for machines without an NVIDIA GPU). Compare them on the same questions with
-`ragplumber report runs/genai_rag_baseline runs/genai_rag_final`, or test another selector for free with
+Every step is resumable, so a failed or cancelled run continues where it stopped. Each run gets its own folder
+under `runs/` with its questions and config, and the app listens on localhost only.
+
+**3. Or run it from the command line.** The web app runs exactly these steps.
+
+```bash
+C=configs/genai_rag_ollama_judge.yaml                   # or configs/genai_rag_final.yaml with a GPU
+ragplumber run -c $C --dry-run                          # call counts before spending anything
+ragplumber keys build -c $C && ragplumber probe -c $C && ragplumber run -c $C && ragplumber score -c $C
+ragplumber causes -c $C && ragplumber repair -c $C && ragplumber judge-check -c $C
+ragplumber report runs/genai_rag_ollama_judge
+```
+
+**Comparing configurations.** `genai_rag_baseline` uses MMR (5 of 20 candidates, lambda 0.5) and the original
+marketing prompt; `genai_rag_final` and `genai_rag_ollama_judge` use similarity top-5 with a strict-length marketing
+prompt. Compare two runs on the same questions with `ragplumber report runs/genai_rag_baseline runs/genai_rag_final`,
+or test another selector with no reader calls using
 `ragplumber replay -c configs/genai_rag_baseline.yaml --selector "mmr:k=5,lambda=0.8"`.
 
-The judge is Qwen2.5-7B-Instruct in 4-bit, which needs an NVIDIA GPU (a free Colab T4 works; see the Colab badge).
-On a Mac, serve the same model with Ollama and point the config's `judge` block at it, as the config comments show.
-Every judge verdict is cached in SQLite, so reruns and new configs only pay for claim-text pairs they haven't seen.
+Every judge verdict is cached in SQLite, so reruns and new configurations only pay for claim-text pairs they haven't
+seen.
 
 ## How it works
 
