@@ -1,7 +1,7 @@
 # RAG Plumber
 
-[![CI](https://github.com/OWNER/rag-plumber/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/rag-plumber/actions/workflows/ci.yml)
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OWNER/rag-plumber/blob/main/examples/quickstart.ipynb)
+[![CI](https://github.com/hhz212git/rag-plumber/actions/workflows/ci.yml/badge.svg)](https://github.com/hhz212git/rag-plumber/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/hhz212git/rag-plumber/blob/main/examples/quickstart.ipynb)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.**
@@ -40,7 +40,7 @@ consolidation would raise claim recall from 0.43 to 0.57.
 ### Check the install (seconds, no models)
 
 ```bash
-pip install "rag-plumber @ git+https://github.com/OWNER/rag-plumber"
+pip install "rag-plumber @ git+https://github.com/hhz212git/rag-plumber"
 ragplumber init-toy toy && cd toy
 for step in "keys build" probe run score causes repair judge-check; do ragplumber $step -c toy.yaml; done
 ragplumber report runs/toy                 # opens as runs/toy/report.html
@@ -57,7 +57,7 @@ engineering team (3-5 technical sentences) and a marketing team (1-2 plain sente
 [the dataset card](src/ragplumber/datasets/genai_rag/README.md).
 
 ```bash
-pip install "rag-plumber[genai-rag,embeddings,local-judge] @ git+https://github.com/OWNER/rag-plumber"
+pip install "rag-plumber[genai-rag,embeddings,local-judge] @ git+https://github.com/hhz212git/rag-plumber"
 ragplumber prepare genai-rag --out data/genai_rag      # downloads the documents; prints chunk counts
 export COHERE_API_KEY=...                               # the reader; any OpenAI-compatible endpoint works
 

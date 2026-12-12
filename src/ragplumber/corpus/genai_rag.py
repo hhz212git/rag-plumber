@@ -26,7 +26,7 @@ BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/115.0.0.0 Safari/537.36"
 )
-WIKI_UA = "rag-plumber/0.1 (https://github.com/OWNER/rag-plumber; corpus rebuild)"
+WIKI_UA = "rag-plumber/0.1 (https://github.com/hhz212git/rag-plumber; corpus rebuild)"
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 
 
