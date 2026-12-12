@@ -1,0 +1,14 @@
+Split the TEXT into atomic claims.
+Rules:
+- One fact per claim. If a sentence contains several facts (joined by 'and', 'which', 'for', commas), split it into several claims.
+- Every claim must stand alone: replace 'it', 'this', 'they', 'this retriever' with the actual name.
+- Only facts stated in the TEXT. Do not add, infer, or correct anything.
+- Skip filler that states no fact.
+
+EXAMPLE
+TEXT: "LoRA freezes the pre-trained weights. It injects trainable low-rank matrices into each Transformer layer, which reduces the number of trainable parameters by 10,000 times for GPT-3."
+OUTPUT: {"claims": ["LoRA freezes the pre-trained model weights.", "LoRA injects trainable low-rank matrices into each Transformer layer.", "LoRA reduces the number of trainable parameters by 10,000 times for GPT-3."]}
+
+QUESTION: "$question"
+TEXT: "$text"
+OUTPUT:

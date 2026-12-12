@@ -1,0 +1,4 @@
+Write two or three sentences on the same general topic as the TEXT that sound plausible but do NOT state or imply the CLAIM.
+CLAIM: "$claim"
+TEXT: "$text"
+Return {"text": "..."}

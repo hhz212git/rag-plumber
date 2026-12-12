@@ -1,0 +1,4 @@
+Rewrite the TEXT so that the CLAIM becomes FALSE: replace the claim's key name (a method, model, dataset or person) with a plausible but wrong one. Change nothing else.
+CLAIM: "$claim"
+TEXT: "$text"
+Return {"text": "..."}

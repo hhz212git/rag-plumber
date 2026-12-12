@@ -1,0 +1,5 @@
+CLAIM: "$claim"
+TEXT: "$text"
+
+Does the TEXT state or clearly imply the CLAIM? A different named entity does not count.
+Return {"verdict": "yes" or "no", "evidence": "<exact quote from TEXT, or none>"}

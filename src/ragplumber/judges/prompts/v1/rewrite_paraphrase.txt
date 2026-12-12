@@ -1,0 +1,3 @@
+Rewrite the TEXT with different wording and sentence order. Keep every fact exactly the same.
+TEXT: "$text"
+Return {"text": "..."}

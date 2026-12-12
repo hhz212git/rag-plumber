@@ -1,0 +1,4 @@
+Rewrite the TEXT so that the CLAIM becomes FALSE: change the number, date or quantity the claim depends on to a plausible but wrong value. If the claim has no number, change its key name instead. Change nothing else.
+CLAIM: "$claim"
+TEXT: "$text"
+Return {"text": "..."}

@@ -1,0 +1,6 @@
+Rate how specific this CLAIM is.
+1 = a generic statement anyone could make about the topic (for example "RAG is a promising approach").
+3 = names a concept but no concrete detail.
+5 = names a specific method, model, dataset, number or entity that could be checked.
+CLAIM: "$claim"
+Return {"score": 1, 2, 3, 4 or 5}

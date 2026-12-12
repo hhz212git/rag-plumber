@@ -1,0 +1,4 @@
+Rewrite the TEXT so that it states the opposite of the CLAIM (negate it). Change nothing else.
+CLAIM: "$claim"
+TEXT: "$text"
+Return {"text": "..."}

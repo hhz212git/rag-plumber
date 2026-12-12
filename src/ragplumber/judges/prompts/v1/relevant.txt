@@ -1,0 +1,6 @@
+QUESTION: "$question"
+REFERENCE ANSWER: "$reference"
+PASSAGE: "$chunk"
+
+Does the PASSAGE contain information needed to give the REFERENCE ANSWER?
+Return {"verdict": "yes" or "no"}
