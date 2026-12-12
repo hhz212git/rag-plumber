@@ -28,6 +28,24 @@
 <h2>{{ r.name }}</h2>
 <p class="muted">{{ r.summary.n_questions }} questions{% if r.manifest.git_sha %} · commit {{ r.manifest.git_sha[:8] }}{% endif %}{% if r.manifest.config_hash %} · config {{ r.manifest.config_hash[:10] }}{% endif %}</p>
 
+<h3>Questions</h3>
+<input type="search" placeholder="Filter questions" oninput="filterQ(this, 'q-{{ loop.index }}')">
+<div id="q-{{ loop.index }}">
+{% for q in r.questions %}
+<details data-text="{{ (q.qid ~ ' ' ~ q.question) | lower }}"><summary><b>{{ q.qid }}</b> {{ q.question }} <span class="muted">· {{ q.lost }} lost</span></summary>
+<p class="muted">Candidates: {{ q.candidates | join(", ") }}</p>
+<p><b>Final chunks</b></p>
+{% for c in q.final %}<div class="chunk"><span class="label">{{ c.chunk_id }}</span> {{ c.text }}</div>{% endfor %}
+{% for p in q.personas %}
+<p><b>{{ p.persona }}</b>: {{ p.answer }}</p>
+{% if p.claims %}<table><tr><th>gold claim</th><th>label</th><th>cause</th></tr>
+{% for c in p.claims %}<tr><td>{{ c.claim }}</td><td class="label">{{ c.label }}</td><td class="label">{{ c.cause }}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No gold claims for this persona.</p>{% endif %}
+{% endfor %}
+</details>
+{% endfor %}
+</div>
+
 <h3>Verified funnel</h3>
 <img alt="Share of reference gold claims lost at each stage{% if r.repair %}, and the share a repair recovers{% endif %}" src="data:image/png;base64,{{ r.funnel_png }}">
 
@@ -67,23 +85,6 @@
 {% for w in r.judge.warnings %}<p class="warn">Warning: {{ w }}</p>{% endfor %}
 {% endif %}
 
-<h3>Questions</h3>
-<input type="search" placeholder="Filter questions" oninput="filterQ(this, 'q-{{ loop.index }}')">
-<div id="q-{{ loop.index }}">
-{% for q in r.questions %}
-<details data-text="{{ (q.qid ~ ' ' ~ q.question) | lower }}"><summary><b>{{ q.qid }}</b> {{ q.question }} <span class="muted">· {{ q.lost }} lost</span></summary>
-<p class="muted">Candidates: {{ q.candidates | join(", ") }}</p>
-<p><b>Final chunks</b></p>
-{% for c in q.final %}<div class="chunk"><span class="label">{{ c.chunk_id }}</span> {{ c.text }}</div>{% endfor %}
-{% for p in q.personas %}
-<p><b>{{ p.persona }}</b>: {{ p.answer }}</p>
-{% if p.claims %}<table><tr><th>gold claim</th><th>label</th><th>cause</th></tr>
-{% for c in p.claims %}<tr><td>{{ c.claim }}</td><td class="label">{{ c.label }}</td><td class="label">{{ c.cause }}</td></tr>{% endfor %}
-</table>{% else %}<p class="muted">No gold claims for this persona.</p>{% endif %}
-{% endfor %}
-</details>
-{% endfor %}
-</div>
 </section>
 {% endfor %}
 
