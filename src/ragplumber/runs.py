@@ -36,7 +36,7 @@ class RunFiles:
             "answer_ledger": "answer_ledger.parquet",
             "answers": "answers.parquet",
             "summary": "summary.json",
-            "causes": "causes.json",
+            "causes": "causes.csv",
             "repair": "repair.jsonl",
             "repair_ledger": "repair_ledger.parquet",
             "repair_summary": "repair_summary.json",

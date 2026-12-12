@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Plumber report: {{ runs | map(attribute="name") | join(", ") }}</title>
+<style>
+  :root { color-scheme: light dark; --bg:#ffffff; --fg:#191919; --muted:#666666; --line:#e6e6e6; --soft:#f6f6f6; --accent:#257de0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191919; --fg:#efefef; --muted:#9c9c9c; --line:#333333; --soft:#222222; --accent:#338ced; } }
+  body { background:var(--bg); color:var(--fg); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; max-width:1100px; margin:0 auto; padding:24px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:18px; margin:32px 0 8px; border-bottom:1px solid var(--line); padding-bottom:4px; }
+  h3 { font-size:15px; margin:20px 0 6px; } .muted { color:var(--muted); } nav a { margin-right:12px; color:var(--accent); }
+  table { border-collapse:collapse; margin:6px 0 12px; font-size:13px; } th, td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); font-weight:600; } td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  img { max-width:100%; background:#fff; border-radius:4px; } details { border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:6px 0; }
+  summary { cursor:pointer; } .chunk { background:var(--soft); padding:4px 8px; margin:3px 0; border-radius:4px; font-size:13px; }
+  .label { font-family:ui-monospace,monospace; font-size:12px; } .warn { color:#c4320a; } .grid2 { display:flex; gap:24px; flex-wrap:wrap; }
+  input[type=search] { padding:4px 8px; width:280px; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:4px; }
+</style>
+</head>
+<body>
+<h1>RAG Plumber report</h1>
+<p class="muted">Runs: {{ runs | map(attribute="name") | join(", ") }} · rag-plumber {{ version }}</p>
+<nav>{% for r in runs %}<a href="#run-{{ loop.index }}">{{ r.name }}</a>{% endfor %}{% if comparisons %}<a href="#comparison">Comparison</a>{% endif %}</nav>
+
+{% for r in runs %}
+<section id="run-{{ loop.index }}">
+<h2>{{ r.name }}</h2>
+<p class="muted">{{ r.summary.n_questions }} questions{% if r.manifest.git_sha %} · commit {{ r.manifest.git_sha[:8] }}{% endif %}{% if r.manifest.config_hash %} · config {{ r.manifest.config_hash[:10] }}{% endif %}</p>
+
+<h3>Verified funnel</h3>
+<img alt="Share of reference gold claims lost at each stage{% if r.repair %}, and the share a repair recovers{% endif %}" src="data:image/png;base64,{{ r.funnel_png }}">
+
+{% if r.repair %}
+<h3>Repair test</h3>
+<table><tr><th>stage</th><th>questions</th><th>recovery</th><th>rerun</th><th>placebo</th><th>net recovery (95% CI)</th><th>collateral loss</th><th>claim recall now to if fixed</th></tr>
+{% for row in r.repair %}<tr>{% for v in row %}<td{% if not loop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+<p class="muted">Net recovery subtracts the control rerun; collateral loss is net of the placebo. Intervals bootstrap over the sampled questions.</p>
+{% endif %}
+
+<h3>Metrics</h3>
+<details><summary>All metrics</summary>
+<table><tr><th>scope</th><th>metric</th><th>value</th></tr>
+{% for s, k, v in r.metrics %}<tr><td>{{ s }}</td><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}
+</table></details>
+
+<h3>Failure table</h3>
+<table><tr>{% for c in r.failure_cols %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for row in r.failure %}<tr>{% for v in row %}<td{% if loop.index > 4 %} class="num"{% else %} class="label"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+<p class="muted">Failure points follow Barnett et al. (2024). A claim with two causes counts under each.</p>
+
+<h3>Answer claims</h3>
+<div class="grid2">
+{% for p, t in r.twobytwo.items() %}<div><b>{{ p }}</b>
+<table><tr><th></th>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for row in t.rows %}<tr><th>{{ row[0] }}</th>{% for v in row[1:] %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>{% endfor %}
+</div>
+
+{% if r.judge %}
+<h3>Judge report card</h3>
+<table><tr><th>test</th><th>accuracy</th><th>n</th><th>skipped</th></tr>
+{% for t, a in r.judge.per_test.items() %}<tr><td>{{ t }}</td><td class="num">{{ "n/a" if a.accuracy is none else "%.0f%%" % (a.accuracy * 100) }}</td><td class="num">{{ a.n }}</td><td class="num">{{ a.skipped }}</td></tr>{% endfor %}
+</table>
+{% for w in r.judge.warnings %}<p class="warn">Warning: {{ w }}</p>{% endfor %}
+{% endif %}
+
+<h3>Questions</h3>
+<input type="search" placeholder="Filter questions" oninput="filterQ(this, 'q-{{ loop.index }}')">
+<div id="q-{{ loop.index }}">
+{% for q in r.questions %}
+<details data-text="{{ (q.qid ~ ' ' ~ q.question) | lower }}"><summary><b>{{ q.qid }}</b> {{ q.question }} <span class="muted">· {{ q.lost }} lost</span></summary>
+<p class="muted">Candidates: {{ q.candidates | join(", ") }}</p>
+<p><b>Final chunks</b></p>
+{% for c in q.final %}<div class="chunk"><span class="label">{{ c.chunk_id }}</span> {{ c.text }}</div>{% endfor %}
+{% for p in q.personas %}
+<p><b>{{ p.persona }}</b>: {{ p.answer }}</p>
+{% if p.claims %}<table><tr><th>gold claim</th><th>label</th><th>cause</th></tr>
+{% for c in p.claims %}<tr><td>{{ c.claim }}</td><td class="label">{{ c.label }}</td><td class="label">{{ c.cause }}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No gold claims for this persona.</p>{% endif %}
+{% endfor %}
+</details>
+{% endfor %}
+</div>
+</section>
+{% endfor %}
+
+{% if comparisons %}
+<section id="comparison">
+<h2>Comparison</h2>
+{% for c in comparisons %}
+<h3>{{ c.a }} vs {{ c.b }}</h3>
+<table><tr><th>scope</th><th>metric</th><th>{{ c.a }}</th><th>{{ c.b }}</th><th>change (95% CI)</th><th>verdict</th><th>n</th></tr>
+{% for row in c.rows %}<tr>{% for v in row %}<td{% if 2 <= loop.index0 <= 4 or loop.last %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% endfor %}
+<p class="muted">Paired bootstrap over questions; a change "holds" only when its interval excludes zero.</p>
+</section>
+{% endif %}
+
+<script>
+function filterQ(input, id) {
+  const q = input.value.toLowerCase();
+  for (const d of document.getElementById(id).children) d.style.display = d.dataset.text.includes(q) ? "" : "none";
+}
+</script>
+</body>
+</html>

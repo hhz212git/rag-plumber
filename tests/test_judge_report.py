@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import csv
+
+import pandas as pd
+import pytest
+from typer.testing import CliRunner
+
+from ragplumber.cli import app
+from ragplumber.io import read_json
+from ragplumber.ledger import build_answer_ledgers, build_gold_ledger
+from ragplumber.report import answer_2x2, build_report, failure_table, funnel_table
+from ragplumber.validate_judge import (
+    TESTS,
+    build_suite,
+    cohen_kappa,
+    export_spot_check,
+    flag_vague,
+    import_spot_check,
+    report_card,
+    run_suite,
+    sample_claims,
+    spot_check_items,
+)
+
+
+def test_suite_and_card(toy_run, verdicts):
+    claims = sample_claims(toy_run["dataset"], toy_run["key"], 4, seed=0)
+    assert claims == sample_claims(toy_run["dataset"], toy_run["key"], 4, seed=0)
+    results = run_suite(build_suite(claims, verdicts), verdicts)
+    assert len(results) == len(claims) * len(TESTS)
+    card = report_card(results, threshold=0.9)
+    assert card["per_test"]["identical"]["accuracy"] == 1.0
+    assert card["per_test"]["tangent"]["accuracy"] == 1.0
+    # the rule-based fake judge ignores "not", so the card catches it
+    assert card["per_test"]["negation"]["accuracy"] == 0.0
+    assert any(w.startswith("negation") for w in card["warnings"])
+    # claims with no number skip the number-swap test rather than pass it
+    nums = [r for r in results if r["test"] == "number_swap"]
+    assert all((r["text"] is None) == (not any(ch.isdigit() for ch in r["claim"])) for r in nums)
+
+
+def test_vague_claim_warning():
+    rows = [
+        {
+            "claim_id": f"c{i}",
+            "test": "tangent",
+            "claim": "x",
+            "text": "t",
+            "expected": False,
+            "specificity": s,
+            "verdict": v,
+            "correct": not v,
+        }
+        for i, (s, v) in enumerate([(1, True), (2, False), (5, False), (4, False)])
+    ]
+    card = report_card(rows)
+    assert card["tangent_by_specificity"]["vague (1-2)"]["accuracy"] == 0.5
+    assert any("vague claims" in w for w in card["warnings"])
+
+
+def test_flag_vague_keeps_human_flags(toy_run, verdicts):
+    key = {q: {**e, "flags": {p: list(f) for p, f in e["flags"].items()}} for q, e in toy_run["key"].items()}
+    key["q1"]["flags"]["engineering"][0] = "checked by hand"
+    key, n = flag_vague(key, verdicts)
+    assert key["q1"]["flags"]["engineering"][0] == "checked by hand"
+    assert n == sum(f == "vague" for e in key.values() for fs in e["flags"].values() for f in fs)
+
+
+def test_cohen_kappa():
+    assert cohen_kappa([True, False, True, False], [True, False, True, False]) == 1.0
+    assert cohen_kappa([True, True, False, False], [True, False, True, False]) == 0.0
+    assert cohen_kappa([], []) is None
+
+
+def test_spot_check_roundtrip(toy_run, verdicts, tmp_path):
+    rows = spot_check_items(toy_run["run"], toy_run["key"], verdicts, 5, seed=1)
+    path = export_spot_check(rows, tmp_path / "spot.csv")
+    with path.open() as f:
+        labelled = list(csv.DictReader(f))
+    for i, r in enumerate(labelled):
+        r["human_label"] = r["judge_verdict"] if i else ("no" if r["judge_verdict"] == "yes" else "yes")
+    labelled[-1]["human_label"] = ""
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=labelled[0].keys())
+        w.writeheader()
+        w.writerows(labelled)
+    res = import_spot_check(path)
+    assert res["n_labelled"] == len(rows) - 1 and res["n_unlabelled"] == 1
+    assert res["agreement"] == pytest.approx((len(rows) - 2) / (len(rows) - 1), abs=1e-4)
+
+
+@pytest.fixture
+def ledgers(toy_run, toy_store, verdicts):
+    from ragplumber.probe import probe_key
+
+    cov = probe_key(toy_run["key"], toy_store, verdicts, 20, toy_run["dir"] / "cov.json", log=lambda *_: None)
+    gold = build_gold_ledger(toy_run["dataset"], toy_run["key"], toy_run["scores"], cov)
+    ac, _ = build_answer_ledgers(toy_run["scores"], toy_run["run"])
+    return gold, ac
+
+
+def test_funnel_and_failure_tables(ledgers):
+    gold, ac = ledgers
+    f = funnel_table(
+        gold,
+        {
+            "dropped_at_consolidation": {
+                "n_questions": 1,
+                "net_recovery": {"diff": 0.5, "lo": -0.2, "hi": 1.0},
+            }
+        },
+    )
+    assert f.attrs["n_claims"] == 7 and list(f["claims_lost"]) == [1, 1, 1, 1]
+    row = f.set_index("stage").loc["dropped_at_consolidation"]
+    assert row.share_recovered == pytest.approx(0.5 / 7)
+    assert (
+        row.recovered_lo == 0.0
+    )  # a negative bound is clipped: a repair cannot recover fewer than zero claims
+    assert pd.isna(f.set_index("stage").loc["not_retrieved", "share_recovered"])
+    t = failure_table(gold.assign(causes=""))
+    assert t[t.persona == "engineering"]["claims"].sum() == 7
+    assert set(t["failure_point"]) >= {"FP1 Missing content", "FP3 Not in context (consolidation)"}
+    two = answer_2x2(ac)["engineering"]
+    assert int(two.to_numpy().sum()) == len(ac[ac.persona == "engineering"])
+
+
+def test_cli_judge_check_and_report(tmp_path):
+    runner = CliRunner()
+    d = tmp_path / "toy"
+    runner.invoke(app, ["init-toy", str(d)])
+    cfg = str(d / "toy.yaml")
+    for cmd in (
+        ["keys", "build", "-c", cfg],
+        ["probe", "-c", cfg],
+        ["run", "-c", cfg],
+        ["score", "-c", cfg],
+        ["causes", "-c", cfg],
+    ):
+        assert runner.invoke(app, cmd).exit_code == 0
+    assert runner.invoke(app, ["repair", "-c", cfg, "--n-boot", "100"]).exit_code == 0
+    res = runner.invoke(app, ["judge-check", "-c", cfg, "--n", "6"])
+    assert res.exit_code == 0, res.output
+    assert "WARNING: negation" in res.output
+    run_dir = d / "runs" / "toy"
+    assert read_json(run_dir / "judge_card.json")["n_claims"] == 6
+    res = runner.invoke(app, ["report", str(run_dir), str(run_dir), "--n-boot", "100"])
+    assert res.exit_code == 0, res.output
+    page = (run_dir / "report.html").read_text()
+    assert "data:image/png;base64," in page and "Repair test" in page and "Judge report card" in page
+    assert "toy vs toy" in page and "within noise" in page  # a run compared with itself changes nothing
+    assert "<script src" not in page and "http" not in page.split("<body>")[1]  # opens offline
+    assert (run_dir / "figures" / "funnel_toy.png").stat().st_size > 10_000
+
+
+def test_build_report_without_repair(toy_run, ledgers, tmp_path):
+    from ragplumber.io import write_json
+    from ragplumber.metrics import summarize
+    from ragplumber.runs import RunFiles
+
+    gold, ac = ledgers
+    files = RunFiles(toy_run["dir"])
+    _, answers = build_answer_ledgers(toy_run["scores"], toy_run["run"])
+    gold.to_parquet(files.gold_ledger)
+    ac.to_parquet(files.answer_ledger)
+    answers.to_parquet(files.answers)
+    write_json(files.summary, summarize(gold, ac, answers, toy_run["scores"]))
+    page = build_report([toy_run["dir"]], tmp_path / "r.html", n_boot=50).read_text()
+    assert "Repair test" not in page and "Failure table" in page

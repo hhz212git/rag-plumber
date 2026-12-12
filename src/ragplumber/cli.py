@@ -221,7 +221,7 @@ def causes(config: Path = ConfigOpt):
     files = RunFiles(cfg.run_dir)
     gold.to_parquet(files.gold_ledger, index=False)
     table = cause_table(gold)
-    table.to_csv(cfg.run_dir / "causes.csv", index=False)
+    table.to_csv(files.causes, index=False)
     typer.echo(table.to_string(index=False))
 
 
@@ -279,6 +279,91 @@ def repair(
     summary = repair_summary(ledger, gold, n_boot=n_boot, seed=cfg.repair.seed)
     write_json(files.repair_summary, summary)
     typer.echo(format_summary(summary))
+
+
+@app.command("judge-check")
+def judge_check_cmd(
+    config: Path = ConfigOpt,
+    n: int = typer.Option(25, help="Gold claims to sample"),
+    seed: int = typer.Option(0),
+    threshold: float = typer.Option(0.9, help="Warn when a test's accuracy falls below this"),
+    flag: bool = typer.Option(True, help="Flag gold claims with specificity 1-2 as vague in the answer key"),
+    export: int = typer.Option(0, help="Write this many random real verdicts to CSV for a human spot check"),
+    import_: Path = typer.Option(
+        None, "--import", exists=True, dir_okay=False, help="A labelled spot-check CSV"
+    ),
+    dry_run: bool = DryRun,
+):
+    """Judge report card: six perturbation tests per sampled gold claim, accuracy by claim specificity."""
+    from .data import load_answer_key, load_dataset
+    from .factory import build_verdicts
+    from .io import by_qid, read_jsonl, write_json
+    from .validate_judge import (
+        TESTS,
+        export_spot_check,
+        flag_vague,
+        format_card,
+        import_spot_check,
+        judge_check,
+        spot_check_items,
+    )
+
+    cfg = _cfg(config)
+    out = cfg.run_dir
+    if import_ is not None:
+        res = import_spot_check(import_)
+        write_json(out / "judge_spot_check.json", res)
+        _print_json(res)
+        return
+    dataset, key = load_dataset(cfg.path(cfg.dataset)), load_answer_key(cfg.key_path)
+    if dry_run:
+        n_claims = sum(len(c) for e in key.values() for c in e["claims"].values())
+        _print_json(
+            {
+                "judge_calls_max": min(n, n_claims) * (len(TESTS) - 1 + len(TESTS) + 1)
+                + (n_claims if flag else 0)
+            }
+        )
+        return
+    verdicts = build_verdicts(cfg)
+    if export:
+        run = by_qid(read_jsonl(out / "run.jsonl"))
+        path = export_spot_check(
+            spot_check_items(run, key, verdicts, export, seed), out / "judge_spot_check.csv"
+        )
+        typer.echo(f"wrote {path}; fill in human_label (yes/no) and run judge-check --import {path}")
+        return
+    card = judge_check(dataset, key, verdicts, out, n=n, seed=seed, threshold=threshold)
+    if flag:
+        key, n_vague = flag_vague(key, verdicts)
+        write_json(cfg.key_path, key)
+        typer.echo(f"flagged {n_vague} vague gold claims in {cfg.key_path}")
+    typer.echo(format_card(card))
+    typer.echo(f"judge: {verdicts.stats()}")
+
+
+@app.command()
+def report(
+    runs: list[Path] = typer.Argument(
+        ..., exists=True, file_okay=False, help="Run directories; the first is the baseline"
+    ),
+    out: Path = typer.Option(None, "--out", "-o", help="HTML path (default: <first run>/report.html)"),
+    n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
+    seed: int = typer.Option(0),
+):
+    """Verified funnel, failure table, answer-claim 2x2, repair test, comparison and per-question view as one HTML file."""
+    from .io import read_json
+    from .report import build_report, failure_table, funnel_table
+    from .runs import RunFiles, load_ledgers
+
+    path = build_report(list(runs), out or runs[0] / "report.html", n_boot=n_boot, seed=seed)
+    for r in runs:
+        gold = load_ledgers(r)["gold"]
+        failure_table(gold).to_csv(r / "failure_table.csv", index=False)
+        funnel_table(gold, read_json(RunFiles(r).repair_summary, default=None)).to_csv(
+            r / "funnel.csv", index=False
+        )
+    typer.echo(f"wrote {path} and {path.parent / 'figures'}")
 
 
 @app.command("init-toy")
