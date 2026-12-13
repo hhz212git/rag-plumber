@@ -16,6 +16,32 @@
   summary { cursor:pointer; } .chunk { background:var(--soft); padding:4px 8px; margin:3px 0; border-radius:4px; font-size:13px; }
   .label { font-family:ui-monospace,monospace; font-size:12px; } .warn { color:#c4320a; } .grid2 { display:flex; gap:24px; flex-wrap:wrap; }
   input[type=search] { padding:4px 8px; width:280px; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:4px; }
+  :root { --stage:#eef2f6; --stage-line:#8d99a6; --flow:#6b7785; --leak:#c92a2a; --leak-rgb:201,42,42; --ok:#2b8a3e; --ok-rgb:43,138,62; }
+  @media (prefers-color-scheme: dark) { :root { --stage:#2a3038; --stage-line:#77838f; --flow:#8d99a6; --leak:#ff7b7b; --leak-rgb:255,123,123; --ok:#69db7c; --ok-rgb:105,219,124; } }
+  .pd { margin:8px 0 16px; } .pd-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .pd-summary { margin:0; } .pd-views { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .pd-views button { font:inherit; font-size:13px; padding:4px 12px; border:0; background:var(--bg); color:var(--fg); cursor:pointer; }
+  .pd-views button + button { border-left:1px solid var(--line); } .pd-views button[aria-pressed=true] { background:var(--fg); color:var(--bg); }
+  .pd-scroll { overflow-x:auto; margin-top:8px; } .pd-svg { display:block; width:100%; min-width:760px; height:auto; font-family:inherit; }
+  .pd-svg text { fill:var(--fg); font-size:13px; } .pd-name { font-weight:600; } .pd-cap { font-size:11.5px !important; fill:var(--muted) !important; }
+  .pd-label { font-size:12px !important; } .pd-ink { fill:var(--fg) !important; } .pd-frame-label { font-size:12px !important; fill:var(--muted) !important; }
+  .pd-frame { fill:none; stroke:var(--stage-line); stroke-dasharray:6 5; } .pd-stage { fill:var(--stage); stroke:var(--stage-line); }
+  .pd-data, .pd-db { fill:var(--bg); stroke:var(--stage-line); } .pd-flow { fill:none; stroke:var(--flow); stroke-width:1.5; } .pd-arrowhead { fill:var(--flow); }
+  .pd-tie { stroke:var(--leak); stroke-width:1.5; stroke-dasharray:3 3; } .pd-tie.pd-off { stroke:var(--stage-line); }
+  .pd-fp { cursor:pointer; outline:none; } .pd-fp rect { fill:rgba(var(--leak-rgb),.18); stroke:var(--leak); stroke-width:1.5; }
+  .pd-fp .pd-num { font-size:26px; font-weight:700; fill:var(--leak); font-variant-numeric:tabular-nums; }
+  .pd-fpname { font-size:12.5px !important; font-weight:600; } .pd-sub { font-size:11.5px !important; fill:var(--muted) !important; }
+  .pd-fp.pd-zero rect { fill:rgba(var(--ok-rgb),.12); stroke:var(--ok); } .pd-fp.pd-zero .pd-num { fill:var(--ok); }
+  .pd-tie.pd-ok { stroke:var(--ok); } .pd-key-ok { fill:rgba(var(--ok-rgb),.12); stroke:var(--ok); }
+  .pd-fp:hover rect, .pd-fp:focus-visible rect { stroke-width:2.5; } .pd-fp[aria-pressed=true] rect { stroke-width:3; stroke:var(--fg); }
+  .pd-key-fp { fill:rgba(var(--leak-rgb),.18); stroke:var(--leak); } .pd-left { text-anchor:start; }
+  .pd-response { cursor:pointer; outline:none; } .pd-response:hover .pd-data, .pd-response:focus-visible .pd-data { stroke-width:2.5; }
+  .pd-response[aria-pressed=true] .pd-data { stroke:var(--fg); stroke-width:3; } .pd-link { text-decoration:underline; }
+  .pd-tip { position:fixed; z-index:5; max-width:300px; background:var(--fg); color:var(--bg); padding:6px 10px; border-radius:6px; font-size:12.5px; pointer-events:none; }
+  .pd-panel { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-top:8px; }
+  .pd-panel h4 { margin:0 0 2px; font-size:14px; } .pd-panel p { margin:2px 0 8px; } .pd-panel ul { margin:2px 0 10px; padding-left:20px; }
+  .pd-panel li { margin:3px 0; } .pd-q { margin-top:8px; } .pd-q a { color:var(--accent); font-weight:600; margin-right:6px; }
+  .chip { display:inline-block; font-size:11.5px; padding:0 7px; margin-left:4px; border-radius:9px; background:var(--soft); border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -23,8 +49,8 @@
 <p class="muted">Runs: {{ runs | map(attribute="name") | join(", ") }} · rag-plumber {{ version }}</p>
 <nav>{% for r in runs %}<a href="#run-{{ loop.index }}">{{ r.name }}</a>{% endfor %}{% if comparisons %}<a href="#comparison">Comparison</a>{% endif %}</nav>
 
-{% for r in runs %}
-<section id="run-{{ loop.index }}">
+{% for r in runs %}{% set ri = loop.index %}
+<section id="run-{{ ri }}">
 <h2>{{ r.name }}</h2>
 <p class="muted">{{ r.summary.n_questions }} questions{% if r.manifest.git_sha %} · commit {{ r.manifest.git_sha[:8] }}{% endif %}{% if r.manifest.config_hash %} · config {{ r.manifest.config_hash[:10] }}{% endif %}</p>
 
@@ -32,7 +58,7 @@
 <input type="search" placeholder="Filter questions" oninput="filterQ(this, 'q-{{ loop.index }}')">
 <div id="q-{{ loop.index }}">
 {% for q in r.questions %}
-<details data-text="{{ (q.qid ~ ' ' ~ q.question) | lower }}"><summary><b>{{ q.qid }}</b> {{ q.question }} <span class="muted">· {{ q.lost }} lost</span></summary>
+<details id="q-{{ ri }}-{{ q.qid }}" data-text="{{ (q.qid ~ ' ' ~ q.question) | lower }}"><summary><b>{{ q.qid }}</b> {{ q.question }} <span class="muted">· {{ q.lost }} lost</span></summary>
 <p class="muted">Candidates: {{ q.candidates | join(", ") }}</p>
 <p><b>Final chunks</b></p>
 {% for c in q.final %}<div class="chunk"><span class="label">{{ c.chunk_id }}</span> {{ c.text }}</div>{% endfor %}
@@ -46,8 +72,8 @@
 {% endfor %}
 </div>
 
-<h3>Verified funnel</h3>
-<img alt="Share of reference gold claims lost at each stage{% if r.repair %}, and the share a repair recovers{% endif %}" src="data:image/png;base64,{{ r.funnel_png }}">
+<h3>Where gold claims are lost</h3>
+{% with p = r.pipeline, n_questions = r.summary.n_questions %}{% include "pipeline.html.j2" %}{% endwith %}
 
 {% if r.repair %}
 <h3>Repair test</h3>
@@ -106,6 +132,86 @@ function filterQ(input, id) {
   const q = input.value.toLowerCase();
   for (const d of document.getElementById(id).children) d.style.display = d.dataset.text.includes(q) ? "" : "none";
 }
+function openQuestion(id) {
+  const d = document.getElementById(id);
+  if (!d) return;
+  d.style.display = ""; d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function esc(t) { const e = document.createElement("span"); e.textContent = t; return e.innerHTML; }
+function pct(n, d) { return d ? Math.round(100 * n / d) + "%" : "0%"; }
+function initPipeline(root) {
+  const d = JSON.parse(root.querySelector(".pd-json").textContent), run = root.dataset.run;
+  const tip = root.querySelector(".pd-tip"), panel = root.querySelector(".pd-panel");
+  const lost = Object.keys(d.failure_points).filter(k => k !== "answered_from_model");
+  let view = d.default, sel = null;
+  const inView = c => view === "reference" ? c.ref : c.persona === view.slice(2);
+  const viewLabel = () => d.views.find(v => v.id === view).label.replace(" (reference)", "").toLowerCase();
+  function render(viewChanged) {
+    const c = d.counts[view], max = Math.max(1, ...lost.map(k => c[k]));
+    root.querySelector(".pd-summary").textContent = c.total + " gold claims from the " + viewLabel() + " answers to " +
+      d.n_questions + " questions; " + c.lost + " lost before the answer.";
+    for (const g of root.querySelectorAll(".pd-fp")) {
+      const k = g.dataset.fp, f = d.failure_points[k], n = c[k];
+      g.querySelector(".pd-num").textContent = n;
+      g.querySelector(".pd-sub").textContent = (n ? pct(n, c.total) + " of claims" : "None lost") + " · " + f.code;
+      g.classList.toggle("pd-zero", n === 0);
+      const tie = root.querySelector('[data-tie="' + k + '"]'); if (tie) tie.classList.toggle("pd-ok", n === 0);
+      g.querySelector("rect").style.fill = n ? "rgba(var(--leak-rgb)," + (0.08 + 0.32 * n / max).toFixed(2) + ")" : "";
+      g.setAttribute("aria-label", f.name + ", " + f.code + ": " + n + " of " + c.total + " claims lost");
+    }
+    root.querySelector('[data-out="answer"]').textContent = c.in_answer + " of " + c.total + " claims in the answer";
+    const model = root.querySelector('[data-out="model"]');
+    model.textContent = c.answered_from_model + " from model knowledge";
+    model.style.display = c.answered_from_model ? "" : "none";
+    if (sel === null || (viewChanged && c[sel] === 0 && lost.some(k => c[k]))) sel = lost.reduce((a, k) => c[k] > c[a] ? k : a, lost[0]);
+    const clean = c.lost === 0 && sel !== "answered_from_model";
+    for (const g of root.querySelectorAll("[data-fp]")) g.setAttribute("aria-pressed", !clean && g.dataset.fp === sel ? "true" : "false");
+    for (const b of root.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === view ? "true" : "false");
+    if (clean) panel.innerHTML = "<h4>No gold claims lost</h4><p>All " + c.total + " gold claims from the " + viewLabel() +
+      " answers made it into the answer" + (c.answered_from_model ? ", " + c.answered_from_model + " of them from the model's own knowledge." : ".") + "</p>";
+    else renderPanel();
+  }
+  function renderPanel() {
+    const c = d.counts[view], f = d.failure_points[sel], n = c[sel];
+    const claims = d.claims.filter(x => x.label === sel && inView(x));
+    const causes = {};
+    for (const x of claims) for (const k of x.causes) causes[k] = (causes[k] || 0) + 1;
+    const head = "<h4>" + esc(f.name) + (f.code ? ' <span class="muted">' + esc(f.code) + "</span>" : "") + "</h4>" +
+      "<p>" + (sel === "answered_from_model" ? n + " of " + c.total + " claims came from the model. " : n + " of " + c.total + " claims lost here. ") +
+      esc(f.definition) + "</p>";
+    const chips = Object.entries(causes).sort((a, b) => b[1] - a[1]).map(([k, v]) => '<span class="chip">' + esc(k) + " " + v + "</span>").join("");
+    let body = "";
+    const byQ = new Map();
+    for (const x of claims) { if (!byQ.has(x.qid)) byQ.set(x.qid, []); byQ.get(x.qid).push(x); }
+    for (const [qid, xs] of byQ) {
+      body += '<div class="pd-q"><a href="#q-' + run + "-" + esc(qid) + '" data-q="q-' + run + "-" + esc(qid) + '">Q' + esc(qid) + "</a>" +
+        esc(d.questions[qid] || "") + "</div><ul>" +
+        xs.map(x => "<li>" + esc(x.claim) + x.causes.map(k => '<span class="chip">' + esc(k) + "</span>").join("") + "</li>").join("") + "</ul>";
+    }
+    panel.innerHTML = head + (chips ? "<p>Causes: " + chips + "</p>" : "") + (body || '<p class="muted">No claims here for this view.</p>');
+  }
+  function select(k) { sel = k; tip.hidden = true; render(false); }
+  function showTip(g, e) {
+    const c = d.counts[view], k = g.dataset.fp, f = d.failure_points[k];
+    tip.innerHTML = "<b>" + esc(f.name) + "</b> " + (f.code ? esc(f.code) : "") + "<br>" +
+      (k === "answered_from_model" ? c[k] + " claims answered from model knowledge" : c[k] + " of " + c.total + " claims lost (" + pct(c[k], c.total) + ")") +
+      "<br>Click to list them.";
+    tip.hidden = false;
+    const r = g.getBoundingClientRect();
+    tip.style.left = Math.min(window.innerWidth - 310, r.left) + "px";
+    tip.style.top = (r.bottom + 6) + "px";
+  }
+  for (const g of root.querySelectorAll("[data-fp]")) {
+    g.addEventListener("click", () => select(g.dataset.fp));
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(g.dataset.fp); } });
+    g.addEventListener("mouseenter", e => showTip(g, e)); g.addEventListener("focus", e => showTip(g, e));
+    g.addEventListener("mouseleave", () => tip.hidden = true); g.addEventListener("blur", () => tip.hidden = true);
+  }
+  for (const b of root.querySelectorAll("[data-view]")) b.addEventListener("click", () => { view = b.dataset.view; render(true); });
+  panel.addEventListener("click", e => { const a = e.target.closest("[data-q]"); if (a) { e.preventDefault(); openQuestion(a.dataset.q); } });
+  render();
+}
+document.querySelectorAll(".pd").forEach(initPipeline);
 </script>
 </body>
 </html>

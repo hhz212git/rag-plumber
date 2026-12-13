@@ -1,0 +1,88 @@
+{#- The pipeline diagram: the RAG system of Barnett et al. (2024), Figure 1, with the gold claims lost at each
+    failure point. Rendered for the default view here; the script below re-renders it when the view changes. -#}
+{%- macro doc(x, y, w, h, cls="pd-data") -%}
+<path class="{{ cls }}" d="M{{ x }} {{ y }} h{{ w }} v{{ h - 10 }} q{{ -w / 4 }} 12 {{ -w / 2 }} 0 t{{ -w / 2 }} 0 Z"/>
+{%- endmacro -%}
+{%- macro stack(x, y, w, h) -%}
+{{ doc(x + 8, y, w - 8, h - 8) }}{{ doc(x + 4, y + 4, w - 8, h - 8) }}{{ doc(x, y + 8, w - 8, h - 8) }}
+{%- endmacro -%}
+{%- macro box(x, y, w, h, label, caption) -%}
+<rect class="pd-stage" x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="8"/>
+<text class="pd-name" x="{{ x + w / 2 }}" y="{{ y + (22 if caption else 32) }}" text-anchor="middle">{{ label }}</text>
+{%- if caption %}<text class="pd-cap" x="{{ x + w / 2 }}" y="{{ y + 40 }}" text-anchor="middle">{{ caption }}</text>{% endif %}
+{%- endmacro -%}
+{%- macro fp(p, c, label, x, y, w, h=64) -%}
+{%- set f = p.failure_points[label] -%}{%- set n = c[label] -%}
+<g class="pd-fp{% if n == 0 %} pd-zero{% endif %}" data-fp="{{ label }}" tabindex="0" role="button" aria-pressed="false"
+   aria-label="{{ f.name }}, {{ f.code }}: {{ n }} of {{ c.total }} claims lost">
+<rect x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="8"/>
+<text class="pd-num" x="{{ x + 26 }}" y="{{ y + 42 }}" text-anchor="middle">{{ n }}</text>
+<text class="pd-fpname" x="{{ x + 46 }}" y="{{ y + 27 }}">{{ f.name }}</text>
+<text class="pd-sub" x="{{ x + 46 }}" y="{{ y + 45 }}">{% if n %}{{ "%.0f" | format(100 * n / c.total) }}% of claims{% else %}None lost{% endif %} · {{ f.code }}</text>
+</g>
+{%- endmacro -%}
+{%- set c = p.counts[p.default] -%}{%- set cap = p.captions -%}
+<div class="pd" id="pd-{{ ri }}" data-run="{{ ri }}">
+<div class="pd-head">
+  <p class="pd-summary" aria-live="polite">{{ c.total }} gold claims from {{ n_questions }} questions; {{ c.lost }} lost before the answer.</p>
+  {% if p.views | length > 1 %}<div class="pd-views" role="group" aria-label="Whose gold answers">
+  {% for v in p.views %}<button type="button" data-view="{{ v.id }}" aria-pressed="{{ 'true' if v.id == p.default else 'false' }}">{{ v.label }}</button>{% endfor %}
+  </div>{% endif %}
+</div>
+<div class="pd-scroll">
+<svg class="pd-svg" viewBox="0 0 1080 460" role="group" aria-label="RAG pipeline with the number of gold claims lost at each failure point">
+<defs><marker id="pd-arrow-{{ ri }}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="pd-arrowhead" d="M0 0 L10 5 L0 10 z"/></marker></defs>
+{%- set m = 'url(#pd-arrow-' ~ ri ~ ')' %}
+
+<rect class="pd-frame" x="8" y="12" width="744" height="148" rx="10"/>
+<text class="pd-frame-label" x="22" y="34">Index process</text>
+{{ doc(30, 60, 56, 56) }}<text class="pd-label" x="58" y="134" text-anchor="middle">Documents</text>
+<line class="pd-flow" x1="86" y1="87" x2="124" y2="87" marker-end="{{ m }}"/>
+{{ box(126, 60, 150, 54, "Chunker", cap.chunker) }}
+<line class="pd-flow" x1="276" y1="87" x2="310" y2="87" marker-end="{{ m }}"/>
+{{ stack(312, 58, 60, 58) }}<text class="pd-label" x="342" y="134" text-anchor="middle">Chunks</text>
+<line class="pd-flow" x1="372" y1="87" x2="408" y2="87" marker-end="{{ m }}"/>
+<path class="pd-db" d="M410 52 a59 10 0 0 0 118 0 v76 a59 10 0 0 1 -118 0 Z"/><ellipse class="pd-db" cx="469" cy="52" rx="59" ry="10"/>
+<text class="pd-name" x="469" y="98" text-anchor="middle">Database</text>
+<line class="pd-tie{% if c.missing_from_corpus == 0 %} pd-ok{% endif %}" data-tie="missing_from_corpus" x1="528" y1="88" x2="540" y2="88"/>
+{{ fp(p, c, "missing_from_corpus", 540, 56, 196) }}
+
+<g class="pd-key" transform="translate(780 24)">
+<rect class="pd-key-fp" x="0" y="0" width="26" height="18" rx="4"/><text class="pd-cap pd-left" x="36" y="13">Failure point: gold claims lost there</text>
+<rect class="pd-key-ok" x="0" y="28" width="26" height="18" rx="4"/><text class="pd-cap pd-left" x="36" y="41">Failure point: none lost</text>
+<rect class="pd-stage" x="0" y="56" width="26" height="18" rx="4"/><text class="pd-cap pd-left" x="36" y="69">Processing stage</text>
+<path class="pd-data" d="M0 84 h26 v12 q-6.5 5 -13 0 t-13 0 Z"/><text class="pd-cap pd-left" x="36" y="97">Text in or out</text>
+<line class="pd-flow" x1="0" y1="121" x2="24" y2="121" marker-end="{{ m }}"/><text class="pd-cap pd-left" x="36" y="125">Data flow</text>
+</g>
+
+<rect class="pd-frame" x="8" y="178" width="1064" height="270" rx="10"/>
+<text class="pd-frame-label" x="22" y="200">Query process</text>
+{{ doc(26, 260, 74, 58) }}<text class="pd-name" x="63" y="290" text-anchor="middle">Query</text>
+<line class="pd-flow" x1="100" y1="289" x2="132" y2="289" marker-end="{{ m }}"/>
+{{ box(134, 262, 150, 54, "Retriever", cap.retriever) }}
+<polyline class="pd-flow" points="209,262 209,226 430,226 430,140" marker-end="{{ m }}"/>
+<polyline class="pd-flow" points="490,140 490,244 352,244 352,256" marker-end="{{ m }}"/>
+{{ stack(318, 258, 68, 62) }}<text class="pd-label" x="352" y="338" text-anchor="middle">{{ cap.candidates }}</text>
+<line class="pd-flow" x1="386" y1="289" x2="418" y2="289" marker-end="{{ m }}"/>
+{{ box(420, 262, 150, 54, "Consolidator", cap.consolidator) }}
+<line class="pd-flow" x1="570" y1="289" x2="602" y2="289" marker-end="{{ m }}"/>
+{{ stack(604, 258, 68, 62) }}<text class="pd-label" x="638" y="338" text-anchor="middle">{{ cap.final }}</text>
+<line class="pd-flow" x1="672" y1="289" x2="704" y2="289" marker-end="{{ m }}"/>
+{{ box(706, 262, 150, 54, "Reader", cap.reader) }}
+<line class="pd-flow" x1="856" y1="289" x2="888" y2="289" marker-end="{{ m }}"/>
+<g class="pd-response" data-fp="answered_from_model" tabindex="0" role="button" aria-pressed="false" aria-label="Response: {{ c.in_answer }} of {{ c.total }} claims in the answer, {{ c.answered_from_model }} from model knowledge">
+{{ doc(890, 252, 168, 76) }}
+<text class="pd-name" x="974" y="274" text-anchor="middle">Response</text>
+<text class="pd-cap pd-ink" x="974" y="292" text-anchor="middle" data-out="answer">{{ c.in_answer }} of {{ c.total }} claims in the answer</text>
+<text class="pd-cap pd-link" x="974" y="309" text-anchor="middle" data-out="model">{{ c.answered_from_model }} from model knowledge</text>
+</g>
+
+<line class="pd-tie{% if c.not_retrieved == 0 %} pd-ok{% endif %}" data-tie="not_retrieved" x1="209" y1="316" x2="209" y2="356"/>{{ fp(p, c, "not_retrieved", 119, 356, 180) }}
+<line class="pd-tie{% if c.dropped_at_consolidation == 0 %} pd-ok{% endif %}" data-tie="dropped_at_consolidation" x1="495" y1="316" x2="495" y2="356"/>{{ fp(p, c, "dropped_at_consolidation", 405, 356, 180) }}
+<line class="pd-tie{% if c.retrieved_not_used == 0 %} pd-ok{% endif %}" data-tie="retrieved_not_used" x1="781" y1="316" x2="781" y2="356"/>{{ fp(p, c, "retrieved_not_used", 676, 356, 214) }}
+</svg>
+</div>
+<div class="pd-tip" role="tooltip" hidden></div>
+<div class="pd-panel" aria-live="polite"></div>
+<script type="application/json" class="pd-json">{{ p | tojson }}</script>
+</div>

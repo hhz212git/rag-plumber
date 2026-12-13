@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from ragplumber.cli import app
 from ragplumber.io import read_json
 from ragplumber.ledger import build_answer_ledgers, build_gold_ledger
-from ragplumber.report import answer_2x2, build_report, failure_table, funnel_table
+from ragplumber.report import answer_2x2, build_report, failure_table, funnel_table, pipeline_view
 from ragplumber.validate_judge import (
     TESTS,
     build_suite,
@@ -125,6 +125,32 @@ def test_funnel_and_failure_tables(ledgers):
     assert int(two.to_numpy().sum()) == len(ac[ac.persona == "engineering"])
 
 
+def test_pipeline_view(ledgers):
+    gold, _ = ledgers
+    config = {
+        "corpus": {"chunking": {"size": 400, "overlap": 50}},
+        "pipeline": {
+            "embedding": "a-very-long-embedding-model-name-v2",
+            "candidates_k": 20,
+            "selector": {"type": "mmr", "k": 5, "lambda_": 0.7},
+            "llm": {"model": "reader-1"},
+        },
+    }
+    v = pipeline_view(gold, {q: f"question {q}" for q in gold["qid"]}, config)
+    c = v["counts"][v["default"]]
+    lost = ["missing_from_corpus", "not_retrieved", "dropped_at_consolidation", "retrieved_not_used"]
+    assert c["total"] == c["lost"] + c["in_answer"] and c["lost"] == sum(c[k] for k in lost)
+    assert c["total"] == int(gold["is_reference"].sum())  # the default view is the reference answers
+    assert (
+        v["captions"]["consolidator"] == "MMR, λ 0.7, top 5" and v["captions"]["final"] == "Top 5 in context"
+    )
+    assert v["captions"]["chunker"] == "400 chars, 50 overlap" and len(v["captions"]["retriever"]) <= 21
+    assert "top 20" in v["failure_points"]["not_retrieved"]["definition"]
+    assert {x["label"] for x in v["claims"]} <= set(lost) | {"answered_from_model"}
+    assert set(v["questions"]) == {x["qid"] for x in v["claims"]}
+    assert pipeline_view(gold, {}, None)["captions"]["reader"] == ""  # no config: blank captions, no error
+
+
 def test_cli_judge_check_and_report(tmp_path):
     runner = CliRunner()
     d = tmp_path / "toy"
@@ -147,13 +173,18 @@ def test_cli_judge_check_and_report(tmp_path):
     res = runner.invoke(app, ["report", str(run_dir), str(run_dir), "--n-boot", "100"])
     assert res.exit_code == 0, res.output
     page = (run_dir / "report.html").read_text()
-    assert "data:image/png;base64," in page and "Repair test" in page and "Judge report card" in page
+    assert 'class="pd-svg"' in page and "Repair test" in page and "Judge report card" in page
     assert page.index("<h3>Questions</h3>") < page.index(
-        "<h3>Verified funnel</h3>"
+        "<h3>Where gold claims are lost</h3>"
     )  # questions lead each run
+    assert page.count('class="pd-json"') == 2 and 'id="pd-arrow-2"' in page  # one diagram per run, unique ids
+    assert 'id="q-1-' in page  # the diagram links to questions
+    assert (
+        "Wrong format" not in page and "Incorrect specificity" not in page
+    )  # unmeasured points are left out
     assert "toy vs toy" in page and "within noise" in page  # a run compared with itself changes nothing
     assert "<script src" not in page and "http" not in page.split("<body>")[1]  # opens offline
-    assert (run_dir / "figures" / "funnel_toy.png").stat().st_size > 10_000
+    assert not (run_dir / "figures").exists() and "data:image" not in page  # one HTML file, no embedded chart
 
 
 def test_build_report_without_repair(toy_run, ledgers, tmp_path):

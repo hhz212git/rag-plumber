@@ -1,0 +1,33 @@
+name: genai_rag_q13
+dataset: ../data/genai_rag/genai_rag_q13.jsonl
+corpus:
+  loader: genai_rag
+  path: ../data/genai_rag/docs.jsonl
+  chunking: {size: 1000, overlap: 150, splitter: langchain}
+pipeline:
+  adapter: simple
+  embedding: multi-qa-mpnet-base-dot-v1
+  candidates_k: 20
+  selector: {type: similarity, k: 5}
+  personas:
+    engineering: prompts/engineering.txt
+    marketing: prompts/marketing.txt
+  sentence_range: {engineering: [3, 5], marketing: [1, 2]}
+  llm:
+    provider: openai_compatible
+    base_url: https://api.cohere.ai/compatibility/v1
+    model: command-a-03-2025
+    api_key_env: COHERE_API_KEY
+    temperature: 0
+    max_tokens: 1024
+    pause: 3
+judge:
+  provider: openai_compatible
+  base_url: http://localhost:11434/v1
+  model: qwen2.5:7b-instruct
+  api_key_env: null
+probe: {k: 5}
+repair: {sample: 3, seed: 7}
+output_dir: ../runs
+cache_path: ../cache/verdicts.sqlite
+keys_dir: ../keys

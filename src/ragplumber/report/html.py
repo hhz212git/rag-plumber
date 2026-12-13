@@ -1,9 +1,8 @@
-"""Single-file HTML report: summary, verified funnel, failure table, answer 2x2, repair test, comparison, judge
-report card and a per-question view. Opens offline; the funnel PNG is embedded."""
+"""Single-file HTML report: questions, a pipeline diagram of where gold claims are lost, repair test, failure
+table, answer 2x2, judge report card and comparison. Opens offline; nothing is loaded from the network."""
 
 from __future__ import annotations
 
-import base64
 from pathlib import Path
 
 import pandas as pd
@@ -13,8 +12,8 @@ from .. import __version__
 from ..compare import compare
 from ..io import read_json
 from ..runs import RunFiles, load_ledgers
-from .funnel import funnel_figure
-from .tables import ANSWER_CELL_LABELS, answer_2x2, failure_table, funnel_table
+from .pipeline import pipeline_view
+from .tables import ANSWER_CELL_LABELS, answer_2x2, failure_table
 
 
 def _fmt(x, pct: bool = False) -> str:
@@ -81,13 +80,14 @@ def _metrics_rows(summary: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def run_section(run_dir: Path, fig_dir: Path) -> dict:
+def run_section(run_dir: Path) -> dict:
     files = RunFiles(run_dir)
     led = load_ledgers(run_dir)
     repair = read_json(files.repair_summary, default=None)
-    funnel = funnel_table(led["gold"], repair)
-    png = funnel_figure(
-        funnel, fig_dir / f"funnel_{run_dir.name}.png", title=f"Where gold claims are lost: {run_dir.name}"
+    pipeline = pipeline_view(
+        led["gold"],
+        {qid: row["question"] for qid, row in led["run"].items()},
+        (led.get("manifest") or {}).get("config"),
     )
     fail = failure_table(led["gold"])
     twobytwo = {
@@ -122,8 +122,7 @@ def run_section(run_dir: Path, fig_dir: Path) -> dict:
         "led": led,
         "summary": led["summary"],
         "metrics": _metrics_rows(led["summary"]),
-        "funnel_png": base64.b64encode(png.read_bytes()).decode(),
-        "funnel_path": png,
+        "pipeline": pipeline,
         "failure_cols": list(fail.columns),
         "failure": _table(fail, ("share_of_persona_claims",)),
         "twobytwo": twobytwo,
@@ -136,8 +135,7 @@ def run_section(run_dir: Path, fig_dir: Path) -> dict:
 
 def build_report(run_dirs: list[Path], out: Path, n_boot: int = 2000, seed: int = 0) -> Path:
     out = Path(out)
-    fig_dir = out.parent / "figures"
-    runs = [run_section(Path(d), fig_dir) for d in run_dirs]
+    runs = [run_section(Path(d)) for d in run_dirs]
     comparisons = []
     base = runs[0]
     for other in runs[1:]:

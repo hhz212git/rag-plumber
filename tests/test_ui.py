@@ -142,7 +142,7 @@ def test_server_end_to_end(server):
     )
     assert st["has_report"] and st["n_questions"] == 3
     rep = c.get(f"/runs/{rid}/report.html")
-    assert rep.status_code == 200 and "Verified funnel" in rep.text
+    assert rep.status_code == 200 and "Where gold claims are lost" in rep.text
     assert c.get(f"/runs/{rid}/config.yaml").status_code == 404  # only the report and its figures are served
     assert c.get(f"/runs/{rid}/../../toy.yaml").status_code == 404
     runs = c.get("/api/runs").json()

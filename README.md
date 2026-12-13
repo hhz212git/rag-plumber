@@ -6,11 +6,13 @@
 
 **Find where facts leak out of a RAG pipeline, then prove the fix by putting the evidence back.**
 
-![Verified funnel for 5 questions from the GenAI RAG benchmark](docs/img/funnel_genai_rag.png)
+![Where gold claims are lost in a RAG pipeline, for 5 questions from the GenAI RAG benchmark](docs/img/pipeline_genai_rag.png)
 
-*The verified funnel for 5 questions from the GenAI RAG benchmark, from the run shown in the
-[web app screenshots](#the-genai-rag-benchmark). Blue: the share of gold claims lost at each stage. Orange: the share
-that a repair actually recovers once the missing evidence is put back, net of a control rerun, with a 95% interval.*
+*Where the gold claims of 5 questions from the GenAI RAG benchmark were lost, from the run shown in the
+[web app screenshots](#the-genai-rag-benchmark). The pipeline and its failure points follow Figure 1 of
+[Barnett et al. (2024)](https://arxiv.org/abs/2401.05856); each failure point counts the claims lost there, red where
+some were lost and green where none were. In the report the diagram is interactive: select a failure point to list
+its claims and their causes.*
 
 Most RAG evaluators give you a score. RAG Plumber follows every fact in the gold answer through the pipeline and
 tells you where it was lost: not in the corpus, not retrieved, dropped by the reranker or selector, or retrieved but
@@ -19,11 +21,14 @@ evidence put back, asks the LLM again, and counts how many lost facts come back,
 placebo swap. A stage only gets credit for recoveries that re-asking alone would not produce.
 
 The output is a priority list in the units you already track. In the run above, for instance, consolidation
-loses the most claims, and fixing it would raise claim recall from 0.57 to 0.65. Five questions give wide
-intervals, so run more before acting on a ranking.
+loses the most claims, and the repair test estimates that fixing it would raise claim recall from 0.57 to 0.65.
+Five questions give wide intervals, so run more before acting on a ranking.
 
 ## What you get
 
+- **A pipeline diagram of where claims are lost.** Your RAG system drawn as in Figure 1 of Barnett et al. (2024),
+  with the number of gold claims lost at each failure point. Select a failure point to list its claims, grouped by
+  question, with their causes.
 - **A claim ledger.** Every gold claim lands in exactly one stage label, and every answer claim is grounded, noise,
   hallucination or self-knowledge.
 - **Verified attribution.** The repair test measures recovery, net recovery, collateral loss and *recoverable claim
@@ -34,7 +39,8 @@ intervals, so run more before acting on a ranking.
   candidates with no RAG LLM calls, then compare runs with paired intervals on every difference.
 - **A judge report card.** Six perturbation tests show whether the LLM judge can be trusted on your data, including
   whether it gives vague claims credit too easily.
-- **One HTML report** that opens offline: funnel, failure table, repair results, comparison and a per-question view.
+- **One HTML report** that opens offline: the pipeline diagram, repair results, failure table, judge report card,
+  comparison and a per-question view.
 - **A web app.** `ragplumber ui` lets you pick questions, follow each step as it runs and open the dashboard, with
   checks that tell you what to set up first.
 
@@ -99,11 +105,11 @@ cancel button. If a step fails, its section turns red and the page says how to f
 
 ![The run in progress: gold claims extracted, the corpus searched, 2 of 5 questions answered](docs/img/ui_progress.png)
 
-**Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, the
-funnel of where they were lost and what the repair test recovered, then the failure table and per-question detail.
-Past runs stay listed and can be reopened.
+**Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, a
+diagram of the pipeline showing where they were lost (select a failure point to list its claims), then the repair
+test, failure table and per-question detail. Past runs stay listed and can be reopened.
 
-![The dashboard for the finished run, with the questions and the verified funnel](docs/img/ui_dashboard.png)
+![The dashboard for the finished run, with the questions and the pipeline diagram](docs/img/ui_dashboard.png)
 
 Every step is resumable, so a failed or cancelled run continues where it stopped. Each run gets its own folder
 under `runs/` with its questions and config, and the app listens on localhost only.
@@ -140,14 +146,27 @@ seen.
    lowest-ranked chunk that supports no gold claim is replaced, or the evidence is moved to the front when it was
    retrieved but unused), alongside a control rerun and a placebo swap.
 
-| Gold-claim label | Meaning | What to fix |
-| --- | --- | --- |
-| `missing_from_corpus` | the corpus probe can't find it (an upper bound) | Data coverage |
-| `not_retrieved` | in the corpus, not in the candidates | Embeddings, chunking, query |
-| `dropped_at_consolidation` | in the candidates, not in the final chunks | Selector, reranker, final k |
-| `retrieved_not_used` | in the final chunks, not in the answer | Prompt, model, context order |
-| `answered` | in the final chunks and in the answer | Nothing |
-| `answered_from_model` | in the answer but not in the final chunks | Grounding risk |
+| Gold-claim label | Failure point in the diagram | Meaning | What to fix |
+| --- | --- | --- | --- |
+| `missing_from_corpus` | FP1 Missing content | the corpus probe can't find it (an upper bound) | Data coverage |
+| `not_retrieved` | FP2 Missed top ranked | in the corpus, not in the candidates | Embeddings, chunking, query |
+| `dropped_at_consolidation` | FP3 Not in context | in the candidates, not in the final chunks | Selector, reranker, final k |
+| `retrieved_not_used` | FP4 Not extracted, FP7 Incomplete | in the final chunks, not in the answer | Prompt, model, context order |
+| `answered` | Response | in the final chunks and in the answer | Nothing |
+| `answered_from_model` | Response, "from model knowledge" | in the answer but not in the final chunks | Grounding risk |
+
+### Reading the diagram
+
+- Each failure point shows how many gold claims were lost there and their share of all gold claims. It is red when
+  some were lost, deeper red the more were lost, and green when none were.
+- Each stage shows its setting from your config, such as the chunk size, the embedding model, the selector and its
+  k, and the reader model.
+- The counts cover one persona's gold answers at a time, starting with the reference answers; the buttons above the
+  diagram switch persona.
+- The response counts every gold claim that reached the answer, including those the reader supplied from its own
+  knowledge with no support in the final chunks. Those count as answered, not lost; select them to see which.
+- Select a failure point to list its claims by question, with cause tags such as rank cutoff or length cap, and a
+  link to each question's full record further down the report.
 
 Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design is in [docs/design.md](docs/design.md).
 
@@ -162,13 +181,15 @@ Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design i
   by a few chunks from the original 4,648; `prepare genai-rag` prints both counts and keeps raw downloads so later
   rebuilds stay identical.
 - **Single-shot pipelines only.** Query rewriting, multi-hop retrieval and agents break the nested-stage model.
+- **Five of the seven failure points.** Wrong format (FP5) and incorrect specificity (FP6) aren't measured, so the
+  diagram leaves them out.
 - **Small samples are noisy.** Every metric ships with its question count and every difference with an interval.
   A change whose interval crosses zero is reported as within noise.
 
 ## Credits
 
 The claim-level approach builds on RAGChecker (Ru et al., 2024). Stage labels map to the failure points of Barnett
-et al. (2024).
+et al. (2024), and the report's pipeline diagram follows their Figure 1.
 
 The GenAI RAG questions and gold answers come from the final project of UC Berkeley MIDS DATASCI 267 (Generative
 AI), published here with the instructor's permission. The corpus documents belong to their authors and are not
