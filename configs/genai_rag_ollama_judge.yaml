@@ -36,7 +36,7 @@ judge:
   api_key_env: null
   prompt_version: v1
 probe: {k: 20}
-repair:
+counterfactual:
   sample: 30
   stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
   controls: [rerun, placebo]

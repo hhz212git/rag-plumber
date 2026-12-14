@@ -65,25 +65,34 @@ A refusal (an answer that opens with the configured refusal sentence) has no ans
 Missing content is an upper bound: the probe can miss a claim that is in the corpus. Probe sensitivity estimates how
 often that happens, using claims we already know are in the corpus because a candidate supports them.
 
-## Repair test
+## Counterfactual test
+
+The counterfactual test asks, for claims lost at a stage: if that stage had done its job, would the claim have been
+answered? It changes nothing in the pipeline. It has two purposes:
+
+- **Checking the diagnosis.** A stage label says where the evidence was last seen, not that the reader would have
+  used it. If putting the evidence back recovers the claim, the stage is confirmed as the cause; if not, the
+  bottleneck is further downstream.
+- **Estimating what a fix is worth,** as recoverable claim recall. This is a ceiling: the test supplies exactly the
+  right evidence, which a real fix to the stage won't.
 
 For each stage, a seeded sample of questions that lose at least one claim at that stage is re-asked in three arms,
 with the number of final chunks held fixed:
 
 | Arm | Context |
 | --- | --- |
-| repair | The evidence put back. `not_retrieved`: the chunk the probe found; `dropped_at_consolidation`: the dropped candidate; both replace the lowest-ranked final chunk that supports no gold claim. `retrieved_not_used`: the supporting chunk moved to the front. |
+| counterfactual | The evidence put back. `not_retrieved`: the chunk the probe found; `dropped_at_consolidation`: the dropped candidate; both replace the lowest-ranked final chunk that supports no gold claim. `retrieved_not_used`: the supporting chunk moved to the front. |
 | rerun (control) | The original context, unchanged |
 | placebo (control) | The same slots filled with chunks from other questions that support none of this question's claims, or a non-supporting chunk moved to the front |
 
 | Metric | Definition |
 | --- | --- |
-| Recovery rate | Target claims the repaired answer covers, as a share of the stage's lost claims in the sample |
+| Recovery rate | Target claims the counterfactual answer covers, as a share of the stage's lost claims in the sample |
 | Net recovery | Recovery rate minus the rerun arm's recovery of the same claims (paired by question) |
-| Collateral loss | Claims covered before that the repaired answer drops, minus the placebo arm's rate |
-| Recoverable claim recall | Micro claim recall if the stage were fixed: current recall + (stage's lost claims / all gold claims) × net recovery |
+| Collateral loss | Claims covered before that the counterfactual answer drops, minus the placebo arm's rate |
+| Recoverable claim recall | A ceiling on micro claim recall if the stage were fixed: current recall + (stage's lost claims / all gold claims) × net recovery |
 
-`missing_from_corpus` can be repaired with a synthetic chunk that states the claim, but that favours recovery, so it
+`missing_from_corpus` can be tested with a synthetic chunk that states the claim, but that favours recovery, so it
 is off by default and reported separately as an upper bound.
 
 ## Causes within a stage
@@ -129,4 +138,4 @@ person on real verdicts.
 Intervals come from a cluster bootstrap over questions: each resample draws questions with replacement and recomputes
 the metric from per-question numerators and denominators, so micro and macro metrics are both handled correctly.
 Comparisons between runs resample the same questions for both runs (paired). A difference "holds" when its 95%
-interval excludes zero and is "within noise" otherwise. Repair intervals bootstrap over the sampled questions only.
+interval excludes zero and is "within noise" otherwise. Counterfactual test intervals bootstrap over the sampled questions only.

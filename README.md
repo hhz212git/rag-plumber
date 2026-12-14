@@ -16,13 +16,15 @@ its claims and their causes.*
 
 Most RAG evaluators give you a score. RAG Plumber follows every fact in the gold answer through the pipeline and
 tells you where it was lost: not in the corpus, not retrieved, dropped by the reranker or selector, or retrieved but
-ignored by the LLM. Then it checks its own diagnosis. For a sample of questions it rebuilds the context with the
-evidence put back, asks the LLM again, and counts how many lost facts come back, against a control rerun and a
-placebo swap. A stage only gets credit for recoveries that re-asking alone would not produce.
+ignored by the LLM. Then it checks its own diagnosis with a **counterfactual test**: if a stage had done its job,
+would the fact have been answered? For a sample of questions it rebuilds the context with the evidence put back,
+asks the LLM again, and counts how many lost facts come back, against a control rerun and a placebo swap. Nothing in
+your pipeline changes. A stage only gets credit for recoveries that re-asking alone would not produce.
 
 The output is a priority list in the units you already track. In the run above, for instance, consolidation
-loses the most claims, and the repair test estimates that fixing it would raise claim recall from 0.57 to 0.65.
-Five questions give wide intervals, so run more before acting on a ranking.
+loses the most claims, and the counterfactual test estimates that fixing it could raise claim recall from 0.57 to
+at most 0.65. That is a ceiling, since the test supplies exactly the right evidence and a real fix won't. Five
+questions also give wide intervals, so run more before acting on a ranking.
 
 ## What you get
 
@@ -31,15 +33,16 @@ Five questions give wide intervals, so run more before acting on a ranking.
   question, with their causes.
 - **A claim ledger.** Every gold claim lands in exactly one stage label, and every answer claim is grounded, noise,
   hallucination or self-knowledge.
-- **Verified attribution.** The repair test measures recovery, net recovery, collateral loss and *recoverable claim
-  recall* per stage, each with a bootstrap interval.
+- **Verified attribution.** The counterfactual test confirms or rejects each stage as the cause, and measures
+  recovery, net recovery, collateral loss and *recoverable claim recall* (a ceiling on what fixing the stage is
+  worth) per stage, each with a bootstrap interval.
 - **A cause inside each stage.** Rule-based and mostly free: near miss, vocabulary gap, chunk-boundary split,
   redundancy penalty, rank cutoff, mid-context, length cap, distractors.
 - **Free what-ifs.** Replay a different selector (similarity, MMR with any lambda, another final k) over the saved
   candidates with no RAG LLM calls, then compare runs with paired intervals on every difference.
 - **A judge report card.** Six perturbation tests show whether the LLM judge can be trusted on your data, including
   whether it gives vague claims credit too easily.
-- **One HTML report** that opens offline: the pipeline diagram, repair results, failure table, judge report card,
+- **One HTML report** that opens offline: the pipeline diagram, counterfactual test results, failure table, judge report card,
   comparison and a per-question view.
 - **A web app.** `ragplumber ui` lets you pick questions, follow each step as it runs and open the dashboard, with
   checks that tell you what to set up first.
@@ -51,12 +54,12 @@ Five questions give wide intervals, so run more before acting on a ranking.
 ```bash
 pip install "rag-plumber @ git+https://github.com/hhz212git/rag-plumber"
 ragplumber init-toy toy && cd toy
-for step in "keys build" probe run score causes repair judge-check; do ragplumber $step -c toy.yaml; done
+for step in "keys build" probe run score causes counterfactual judge-check; do ragplumber $step -c toy.yaml; done
 ragplumber report runs/toy                 # opens as runs/toy/report.html
 ```
 
 The toy is a three-question test fixture with a scripted pipeline and a rule-based judge, built so every label,
-cause and repair result is known in advance. It checks that the tool works; it says nothing about a real system.
+cause and counterfactual test result is known in advance. It checks that the tool works; it says nothing about a real system.
 
 ### The GenAI RAG benchmark
 
@@ -106,8 +109,8 @@ cancel button. If a step fails, its section turns red and the page says how to f
 ![The run in progress: gold claims extracted, the corpus searched, 2 of 5 questions answered](docs/img/ui_progress.png)
 
 **Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, a
-diagram of the pipeline showing where they were lost (select a failure point to list its claims), then the repair
-test, failure table and per-question detail. Past runs stay listed and can be reopened.
+diagram of the pipeline showing where they were lost (select a failure point to list its claims), then the
+counterfactual test, failure table and per-question detail. Past runs stay listed and can be reopened.
 
 ![The dashboard for the finished run, with the questions and the pipeline diagram](docs/img/ui_dashboard.png)
 
@@ -120,7 +123,7 @@ under `runs/` with its questions and config, and the app listens on localhost on
 C=configs/genai_rag_ollama_judge.yaml                   # or configs/genai_rag_final.yaml with a GPU
 ragplumber run -c $C --dry-run                          # call counts before spending anything
 ragplumber keys build -c $C && ragplumber probe -c $C && ragplumber run -c $C && ragplumber score -c $C
-ragplumber causes -c $C && ragplumber repair -c $C && ragplumber judge-check -c $C
+ragplumber causes -c $C && ragplumber counterfactual -c $C && ragplumber judge-check -c $C
 ragplumber report runs/genai_rag_ollama_judge
 ```
 
@@ -142,9 +145,10 @@ seen.
    against the corpus, the candidates, the final chunks and the answer. Answer claims are checked against the
    reference and the final chunks.
 3. **Report.** The verdicts reduce to stage labels, metrics, causes and comparisons with no further model calls.
-4. **Verify.** The repair test re-asks a seeded sample of questions with the evidence put back (k fixed; the
-   lowest-ranked chunk that supports no gold claim is replaced, or the evidence is moved to the front when it was
-   retrieved but unused), alongside a control rerun and a placebo swap.
+4. **Verify.** The counterfactual test re-asks a seeded sample of questions with the evidence put back (k fixed;
+   the lowest-ranked chunk that supports no gold claim is replaced, or the evidence is moved to the front when it was
+   retrieved but unused), alongside a control rerun and a placebo swap. If the lost claims come back, the stage was
+   the cause; if they don't, the problem is further downstream. Nothing in your pipeline is changed.
 
 | Gold-claim label | Failure point in the diagram | Meaning | What to fix |
 | --- | --- | --- | --- |
@@ -176,7 +180,7 @@ Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design i
   report, and spot-check verdicts by hand (`judge-check --export 50`, then `--import`).
 - **Missing-from-corpus is an upper bound.** The probe can miss a claim that is in the corpus; its sensitivity is
   reported beside it.
-- **Causes are heuristics.** They point at a likely reason; the repair test is what verifies a stage.
+- **Causes are heuristics.** They point at a likely reason; the counterfactual test is what verifies a stage.
 - **Live web pages drift.** The corpus is rebuilt from arXiv, Wikipedia and live web pages, so a rebuild can differ
   by a few chunks from the original 4,648; `prepare genai-rag` prints both counts and keeps raw downloads so later
   rebuilds stay identical.

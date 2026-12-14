@@ -24,16 +24,16 @@ STAGE_NAMES = {
 }
 
 
-def funnel_table(gold: pd.DataFrame, repair_summary: dict | None = None) -> pd.DataFrame:
-    """One row per lost stage, over reference-persona gold claims: share lost, and the share a repair recovers
-    (lost share x net recovery, with the net-recovery interval scaled the same way)."""
+def funnel_table(gold: pd.DataFrame, counterfactual_summary: dict | None = None) -> pd.DataFrame:
+    """One row per lost stage, over reference-persona gold claims: share lost, and the share the counterfactual
+    test recovers (lost share x net recovery, with the net-recovery interval scaled the same way)."""
     ref = gold[gold["is_reference"]]
     n = len(ref)
     rows = []
     for stage in LOST_LABELS:
         lost = int((ref["label"] == stage).sum())
         share = lost / n if n else 0.0
-        r = (repair_summary or {}).get(stage)
+        r = (counterfactual_summary or {}).get(stage)
         net = (r or {}).get("net_recovery") or {}
         diff = net.get("diff")
         rows.append(
@@ -43,7 +43,7 @@ def funnel_table(gold: pd.DataFrame, repair_summary: dict | None = None) -> pd.D
                 "failure_point": FAILURE_POINTS[stage],
                 "claims_lost": lost,
                 "share_lost": share,
-                "repair_n_questions": (r or {}).get("n_questions"),
+                "counterfactual_n_questions": (r or {}).get("n_questions"),
                 "net_recovery": diff,
                 "share_recovered": share * max(diff, 0.0) if diff is not None else None,
                 "recovered_lo": share * max(net["lo"], 0.0) if net.get("lo") is not None else None,

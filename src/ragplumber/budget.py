@@ -34,14 +34,16 @@ def estimate(
         for p in personas:
             if p in claims:
                 score += 1 + claims[p] * (K + k + 1) + 2 * max_ans[p]
-    stages = len(cfg.repair.stages)
-    repair_llm = min(cfg.repair.sample, len(dataset)) * stages * (1 + len(cfg.repair.controls))
+    stages = len(cfg.counterfactual.stages)
+    counterfactual_llm = (
+        min(cfg.counterfactual.sample, len(dataset)) * stages * (1 + len(cfg.counterfactual.controls))
+    )
     return {
         "questions_to_run": len(todo),
         "rag_llm_calls_run": len(todo) * len(personas),
         "judge_calls_keys": keys,
         "judge_calls_probe_max": probe,
         "judge_calls_score_max": score,
-        "rag_llm_calls_repair_max": repair_llm,
+        "rag_llm_calls_counterfactual_max": counterfactual_llm,
         "note": "judge counts are upper bounds; cached verdicts and early stops make real counts lower",
     }

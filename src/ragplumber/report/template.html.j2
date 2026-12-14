@@ -75,12 +75,16 @@
 <h3>Where gold claims are lost</h3>
 {% with p = r.pipeline, n_questions = r.summary.n_questions %}{% include "pipeline.html.j2" %}{% endwith %}
 
-{% if r.repair %}
-<h3>Repair test</h3>
-<table><tr><th>stage</th><th>questions</th><th>recovery</th><th>rerun</th><th>placebo</th><th>net recovery (95% CI)</th><th>collateral loss</th><th>claim recall now to if fixed</th></tr>
-{% for row in r.repair %}<tr>{% for v in row %}<td{% if not loop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+{% if r.counterfactual %}
+<h3>Counterfactual test</h3>
+<p>Would the lost claims have been answered if each stage had done its job? For a sample of questions, the reader is
+asked again with the missing evidence put back, alongside an unchanged rerun and a placebo swap. Nothing in the
+pipeline is changed. A stage whose claims come back is confirmed as the cause; one whose claims don't points further
+downstream.</p>
+<table><tr><th>stage</th><th>questions</th><th>recovery</th><th>rerun</th><th>placebo</th><th>net recovery (95% CI)</th><th>collateral loss</th><th>claim recall now to ceiling if fixed</th></tr>
+{% for row in r.counterfactual %}<tr>{% for v in row %}<td{% if not loop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
 </table>
-<p class="muted">Net recovery subtracts the control rerun; collateral loss is net of the placebo. Intervals bootstrap over the sampled questions.</p>
+<p class="muted">Net recovery subtracts the control rerun; collateral loss is net of the placebo. Intervals bootstrap over the sampled questions. The claim recall if fixed is a ceiling: the test supplies exactly the right evidence, which a real fix to the stage won't.</p>
 {% endif %}
 
 <h3>Metrics</h3>

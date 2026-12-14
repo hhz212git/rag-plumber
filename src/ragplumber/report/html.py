@@ -1,4 +1,4 @@
-"""Single-file HTML report: questions, a pipeline diagram of where gold claims are lost, repair test, failure
+"""Single-file HTML report: questions, a pipeline diagram of where gold claims are lost, counterfactual test, failure
 table, answer 2x2, judge report card and comparison. Opens offline; nothing is loaded from the network."""
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def _metrics_rows(summary: dict) -> list[tuple[str, str, str]]:
 def run_section(run_dir: Path) -> dict:
     files = RunFiles(run_dir)
     led = load_ledgers(run_dir)
-    repair = read_json(files.repair_summary, default=None)
+    counterfactual = read_json(files.counterfactual_summary, default=None)
     pipeline = pipeline_view(
         led["gold"],
         {qid: row["question"] for qid, row in led["run"].items()},
@@ -99,10 +99,10 @@ def run_section(run_dir: Path) -> dict:
         }
         for p, t in answer_2x2(led["answer_claims"]).items()
     }
-    repair_rows = []
-    for stage, s in (repair or {}).items():
+    counterfactual_rows = []
+    for stage, s in (counterfactual or {}).items():
         net = s.get("net_recovery") or {}
-        repair_rows.append(
+        counterfactual_rows.append(
             [
                 stage,
                 str(s["n_questions"]),
@@ -126,7 +126,7 @@ def run_section(run_dir: Path) -> dict:
         "failure_cols": list(fail.columns),
         "failure": _table(fail, ("share_of_persona_claims",)),
         "twobytwo": twobytwo,
-        "repair": repair_rows,
+        "counterfactual": counterfactual_rows,
         "judge": judge,
         "questions": _questions(led),
         "manifest": led["manifest"],

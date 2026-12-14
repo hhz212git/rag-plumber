@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use RAG Plumber, please cite it as below."
 title: "RAG Plumber: verified stage attribution for retrieval-augmented generation"
-abstract: "Traces every gold claim through a RAG pipeline, labels the stage where it was lost, and verifies each stage with a counterfactual repair test."
+abstract: "Traces every gold claim through a RAG pipeline, labels the stage where it was lost, and verifies each stage with a counterfactual test."
 type: software
 authors:
   - family-names: Zhang

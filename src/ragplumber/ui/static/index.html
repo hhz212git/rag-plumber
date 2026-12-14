@@ -253,7 +253,7 @@
   const fmtN = (n) => Number(n).toLocaleString();
   const withCode = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
-  const state = {configs: [], setup: null, selected: new Set(), open: new Set(), opts: {repair: true, judge_check: false}, poll: null, runId: null, autoOpened: false};
+  const state = {configs: [], setup: null, selected: new Set(), open: new Set(), opts: {counterfactual: true, judge_check: false}, poll: null, runId: null, autoOpened: false};
 
   // --- routing -------------------------------------------------------------------------------------------------
   function show(view) {
@@ -316,7 +316,7 @@
   }
 
   function renderOpts() {
-    const blurb = {repair: "puts missing evidence back and asks again; adds reader calls", judge_check: "tests whether the judge can be trusted here; adds judge calls"};
+    const blurb = {counterfactual: "puts missing evidence back to check each diagnosis; adds reader calls", judge_check: "tests whether the judge can be trusted here; adds judge calls"};
     $("opts").innerHTML = state.setup.steps.filter((s) => s.optional).map((s) => `
       <label><input type="checkbox" data-opt="${s.id}" ${state.opts[s.id] ? "checked" : ""}> ${esc(s.title)} <small>${blurb[s.id] || ""}</small></label>`).join("");
     $("opts").querySelectorAll("input").forEach((el) => el.addEventListener("change", () => { state.opts[el.dataset.opt] = el.checked; updateSelection(); }));

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 STAGES = ("missing_from_corpus", "not_retrieved", "dropped_at_consolidation", "retrieved_not_used")
 DEFAULT_REFUSAL = "I don't know based on the available documents."
@@ -84,7 +84,7 @@ class ProbeCfg(_Model):
     k: int = 20
 
 
-class RepairCfg(_Model):
+class CounterfactualCfg(_Model):
     sample: int = 30
     stages: list[str] = Field(default_factory=lambda: list(STAGES[1:]))
     controls: list[Literal["rerun", "placebo"]] = Field(default_factory=lambda: ["rerun", "placebo"])
@@ -96,7 +96,7 @@ class RepairCfg(_Model):
     def _known(cls, v: list[str]) -> list[str]:
         bad = [s for s in v if s not in STAGES]
         if bad:
-            raise ValueError(f"unknown repair stages {bad}; choose from {STAGES}")
+            raise ValueError(f"unknown counterfactual test stages {bad}; choose from {STAGES}")
         return v
 
 
@@ -115,12 +115,22 @@ class Config(_Model):
     pipeline: PipelineCfg = PipelineCfg()
     judge: JudgeCfg = JudgeCfg()
     probe: ProbeCfg = ProbeCfg()
-    repair: RepairCfg = RepairCfg()
+    counterfactual: CounterfactualCfg = CounterfactualCfg()
     causes: CausesCfg = CausesCfg()
     output_dir: str = "runs"
     cache_path: str = "cache/verdicts.sqlite"
     keys_dir: str = "keys"
     base_dir: str = "."  # directory of the config file; relative paths resolve against it
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_names(cls, data):
+        """Configs written before the repair test became the counterfactual test still load."""
+        if isinstance(data, dict) and "repair" in data:
+            data = dict(data)
+            old = data.pop("repair")
+            data.setdefault("counterfactual", old)
+        return data
 
     def path(self, p: str) -> Path:
         q = Path(p)
@@ -142,7 +152,7 @@ class Config(_Model):
         return p.read_text(encoding="utf-8") if p.suffix in {".txt", ".md"} and p.exists() else spec
 
     def config_hash(self) -> str:
-        """Hash of the settings that change generated answers or verdicts (not repair, causes or paths)."""
+        """Hash of the settings that change generated answers or verdicts (not the counterfactual test, causes or paths)."""
         payload = self.model_dump(mode="json", include={"dataset", "corpus", "pipeline", "judge"})
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 

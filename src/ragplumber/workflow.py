@@ -52,9 +52,9 @@ STEPS: tuple[Step, ...] = (
         "",
     ),
     Step(
-        "repair",
-        "Repair test",
-        "Missing evidence is put back and the question asked again, with control runs.",
+        "counterfactual",
+        "Counterfactual test",
+        "Missing evidence is put back and the question asked again, to check each diagnosis.",
         "answers",
     ),
     Step(
@@ -66,12 +66,12 @@ STEPS: tuple[Step, ...] = (
     Step(
         "report",
         "Build the dashboard",
-        "Funnel, failure table, repair results and the per-question view.",
+        "Where claims are lost, counterfactual test results, failure table and the per-question view.",
         "",
     ),
 )
 STEP_IDS = tuple(s.id for s in STEPS)
-OPTIONAL = {"repair", "judge_check"}
+OPTIONAL = {"counterfactual", "judge_check"}
 
 
 def _n(count: int, noun: str) -> str:
@@ -250,20 +250,21 @@ def step_causes(cfg: Config, progress: Progress):
     return table
 
 
-def repair_plan(cfg: Config, sample: int = 0) -> dict:
-    """Questions per stage the repair test will sample, and the most reader calls it can make."""
+def counterfactual_plan(cfg: Config, sample: int = 0) -> dict:
+    """Questions per stage the counterfactual test will sample, and the most reader calls it can make."""
     import pandas as pd
 
-    from .repair import sample_questions
+    from .counterfactual import sample_questions
     from .runs import RunFiles, load_artifacts
 
     a = load_artifacts(cfg)
     gold = pd.read_parquet(RunFiles(cfg.run_dir).gold_ledger)
-    n = sample or cfg.repair.sample
-    personas = {q: (cfg.repair.personas or [a["dataset"][q].reference]) for q in a["scores"]}
-    plan = {s: len(sample_questions(gold, s, personas, n, cfg.repair.seed)) for s in cfg.repair.stages}
-    arms = ("repair", *cfg.repair.controls)
-    per_q = max(1, len(cfg.repair.personas or [1]))
+    cf = cfg.counterfactual
+    n = sample or cf.sample
+    personas = {q: (cf.personas or [a["dataset"][q].reference]) for q in a["scores"]}
+    plan = {s: len(sample_questions(gold, s, personas, n, cf.seed)) for s in cf.stages}
+    arms = ("counterfactual", *cf.controls)
+    per_q = max(1, len(cf.personas or [1]))
     return {
         "questions_per_stage": plan,
         "arms": list(arms),
@@ -271,21 +272,22 @@ def repair_plan(cfg: Config, sample: int = 0) -> dict:
     }
 
 
-def step_repair(cfg: Config, progress: Progress, sample: int = 0, n_boot: int = 2000) -> dict:
+def step_counterfactual(cfg: Config, progress: Progress, sample: int = 0, n_boot: int = 2000) -> dict:
     import pandas as pd
 
+    from .counterfactual import counterfactual_ledger, counterfactual_summary, run_counterfactual
     from .factory import build_pipeline, build_verdicts
     from .io import read_jsonl, write_json
-    from .repair import repair_ledger, repair_summary, run_repair
     from .runs import RunFiles, load_artifacts
 
     files = RunFiles(cfg.run_dir)
-    plan = repair_plan(cfg, sample)
-    done = len(read_jsonl(files.repair))
-    progress.start("repair", max(plan["rag_llm_calls_max"], done), done)
+    cf = cfg.counterfactual
+    plan = counterfactual_plan(cfg, sample)
+    done = len(read_jsonl(files.counterfactual))
+    progress.start("counterfactual", max(plan["rag_llm_calls_max"], done), done)
     a = load_artifacts(cfg)
     gold = pd.read_parquet(files.gold_ledger)
-    rows = run_repair(
+    rows = run_counterfactual(
         build_pipeline(cfg),
         gold,
         a["dataset"],
@@ -294,19 +296,19 @@ def step_repair(cfg: Config, progress: Progress, sample: int = 0, n_boot: int = 
         a["key"],
         a["coverage"],
         build_verdicts(cfg),
-        cfg.repair.stages,
-        sample or cfg.repair.sample,
-        cfg.repair.seed,
+        cf.stages,
+        sample or cf.sample,
+        cf.seed,
         tuple(plan["arms"]),
-        cfg.repair.personas,
-        files.repair,
-        log=progress.logger("repair", r"^repaired "),
+        cf.personas,
+        files.counterfactual,
+        log=progress.logger("counterfactual", r"^tested "),
     )
-    ledger = repair_ledger(rows)
-    ledger.to_parquet(files.repair_ledger, index=False)
-    summary = repair_summary(ledger, gold, n_boot=n_boot, seed=cfg.repair.seed)
-    write_json(files.repair_summary, summary)
-    progress.finish("repair", f"{_n(len(rows), 'repair answer')} across {_n(len(summary), 'stage')}")
+    ledger = counterfactual_ledger(rows)
+    ledger.to_parquet(files.counterfactual_ledger, index=False)
+    summary = counterfactual_summary(ledger, gold, n_boot=n_boot, seed=cf.seed)
+    write_json(files.counterfactual_summary, summary)
+    progress.finish("counterfactual", f"{_n(len(rows), 'answer')} across {_n(len(summary), 'stage')}")
     return summary
 
 
@@ -347,7 +349,7 @@ RUNNERS: dict[str, Callable] = {
     "run": step_run,
     "score": step_score,
     "causes": step_causes,
-    "repair": step_repair,
+    "counterfactual": step_counterfactual,
     "judge_check": step_judge_check,
     "report": step_report,
 }

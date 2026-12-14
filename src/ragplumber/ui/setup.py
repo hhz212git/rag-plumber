@@ -230,7 +230,9 @@ def estimate_calls(cfg: Config, qids: list[str], steps: list[str]) -> dict:
     sub = {q: ds[q] for q in qids if q in ds}
     e = estimate(cfg, sub, None)
     judge = e["judge_calls_keys"] + e["judge_calls_probe_max"] + e["judge_calls_score_max"]
-    reader = e["rag_llm_calls_run"] + (e["rag_llm_calls_repair_max"] if "repair" in steps else 0)
+    reader = e["rag_llm_calls_run"] + (
+        e["rag_llm_calls_counterfactual_max"] if "counterfactual" in steps else 0
+    )
     if "judge_check" in steps:
         n_claims = sum(sum(_claims(q, None).values()) for q in sub.values())
         judge += min(25, n_claims) * 12  # specificity, five rewrites and six support checks per claim

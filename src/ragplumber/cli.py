@@ -174,22 +174,26 @@ def causes(config: Path = ConfigOpt):
 
 
 @app.command()
-def repair(
+def counterfactual(
     config: Path = ConfigOpt,
-    sample: int = typer.Option(0, help="Questions per stage (default: repair.sample in the config)"),
+    sample: int = typer.Option(0, help="Questions per stage (default: counterfactual.sample in the config)"),
     dry_run: bool = DryRun,
     n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
 ):
-    """The repair test: put the evidence back, re-run the LLM, and measure recovery net of control and placebo runs."""
-    from .repair import format_summary
-    from .workflow import repair_plan, step_repair
+    """The counterfactual test: check each diagnosis by putting the missing evidence back and asking again, net of
+    control and placebo runs. Changes nothing in your pipeline."""
+    from .counterfactual import format_summary
+    from .workflow import counterfactual_plan, step_counterfactual
 
     cfg = _cfg(config)
     if dry_run:
-        _print_json(repair_plan(cfg, sample))
+        _print_json(counterfactual_plan(cfg, sample))
         return
-    summary = step_repair(cfg, _progress(), sample, n_boot)
+    summary = step_counterfactual(cfg, _progress(), sample, n_boot)
     typer.echo(format_summary(summary))
+
+
+app.command("repair", hidden=True, help="Old name for `counterfactual`.")(counterfactual)
 
 
 @app.command("judge-check")
@@ -262,7 +266,8 @@ def report(
     n_boot: int = typer.Option(2000, help="Bootstrap resamples"),
     seed: int = typer.Option(0),
 ):
-    """Verified funnel, failure table, answer-claim 2x2, repair test, comparison and per-question view as one HTML file."""
+    """Where claims are lost, counterfactual test, failure table, answer-claim 2x2, comparison and per-question view as one
+    HTML file."""
     from .io import read_json
     from .report import build_report, failure_table, funnel_table
     from .runs import RunFiles, load_ledgers
@@ -271,10 +276,10 @@ def report(
     for r in runs:
         gold = load_ledgers(r)["gold"]
         failure_table(gold).to_csv(r / "failure_table.csv", index=False)
-        funnel_table(gold, read_json(RunFiles(r).repair_summary, default=None)).to_csv(
+        funnel_table(gold, read_json(RunFiles(r).counterfactual_summary, default=None)).to_csv(
             r / "funnel.csv", index=False
         )
-    typer.echo(f"wrote {path} and {path.parent / 'figures'}")
+    typer.echo(f"wrote {path}")
 
 
 @app.command()
@@ -311,7 +316,7 @@ def init_toy(directory: Path = typer.Argument(Path("toy"), help="Where to write 
         "  sentence_range: {engineering: [1, 5], marketing: [1, 1]}\n"
         "judge: {provider: fake}\n"
         "probe: {k: 20}\n"
-        "repair: {sample: 3}\n"
+        "counterfactual: {sample: 3}\n"
     )
     typer.echo(f"toy example written to {directory}/ ; try: ragplumber keys build -c {directory}/toy.yaml")
 

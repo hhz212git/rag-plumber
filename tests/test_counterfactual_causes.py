@@ -8,19 +8,19 @@ from typer.testing import CliRunner
 from ragplumber.causes import assign_causes, cause_table
 from ragplumber.cli import app
 from ragplumber.config import CausesCfg
+from ragplumber.counterfactual import (
+    _slots,
+    counterfactual_context,
+    counterfactual_ledger,
+    counterfactual_summary,
+    format_summary,
+    placebo_context,
+    run_counterfactual,
+    sample_questions,
+)
 from ragplumber.io import read_json
 from ragplumber.ledger import build_gold_ledger
 from ragplumber.probe import probe_key
-from ragplumber.repair import (
-    _slots,
-    format_summary,
-    placebo_context,
-    repair_ledger,
-    repair_summary,
-    repaired_context,
-    run_repair,
-    sample_questions,
-)
 
 STAGES = ["not_retrieved", "dropped_at_consolidation", "retrieved_not_used"]
 
@@ -32,8 +32,8 @@ def probed(toy_run, toy_store, verdicts):
     return {**toy_run, "coverage": cov, "gold": gold}
 
 
-def _repair(p, verdicts, stages=STAGES, path="repair.jsonl", **kw):
-    return run_repair(
+def _counterfactual(p, verdicts, stages=STAGES, path="counterfactual.jsonl", **kw):
+    return run_counterfactual(
         p["pipeline"],
         p["gold"],
         p["dataset"],
@@ -56,33 +56,33 @@ def test_slots_prefer_unprotected_lowest_ranked():
     assert _slots(2, {0, 1}, 1) == [1]  # everything protected: overwrite the last
 
 
-def test_repaired_contexts_keep_k(probed):
+def test_counterfactual_contexts_keep_k(probed):
     row, score = probed["run"]["q1"], probed["scores"]["q1"]
-    ctx = repaired_context("dropped_at_consolidation", row, score, [row["candidates"][1]])
+    ctx = counterfactual_context("dropped_at_consolidation", row, score, [row["candidates"][1]])
     assert [c["chunk_id"] for c in ctx] == ["A#0", "A#1"]  # C#0 (supports nothing) was replaced
     row3, score3 = probed["run"]["q3"], probed["scores"]["q3"]
-    moved = repaired_context("retrieved_not_used", row3, score3, [row3["final"][2]])
+    moved = counterfactual_context("retrieved_not_used", row3, score3, [row3["final"][2]])
     assert [c["chunk_id"] for c in moved] == ["D#1", "D#0", "C#0"]
     plac = placebo_context("retrieved_not_used", row3, score3, 1, [], random.Random(0))
     assert plac[0]["chunk_id"] == "C#0" and len(plac) == 3
 
 
-def test_repair_recovers_and_controls_do_not(probed, verdicts):
-    rows = _repair(probed, verdicts)
-    led = repair_ledger(rows)
+def test_counterfactual_recovers_and_controls_do_not(probed, verdicts):
+    rows = _counterfactual(probed, verdicts)
+    led = counterfactual_ledger(rows)
     tgt = led[led.kind == "target"]
     by_arm = tgt.groupby(["stage", "arm"])["covered"].mean().to_dict()
     for stage in STAGES:
-        assert by_arm[(stage, "repair")] == 1.0
+        assert by_arm[(stage, "counterfactual")] == 1.0
         assert by_arm[(stage, "rerun")] == 0.0
         assert by_arm[(stage, "placebo")] == 0.0
-    was = led[(led.kind == "was_covered") & (led.arm == "repair")]
+    was = led[(led.kind == "was_covered") & (led.arm == "counterfactual")]
     assert was["covered"].all()  # no collateral loss on the toy data
 
 
-def test_repair_summary_metrics(probed, verdicts):
-    led = repair_ledger(_repair(probed, verdicts))
-    s = repair_summary(led, probed["gold"], n_boot=200)
+def test_counterfactual_summary_metrics(probed, verdicts):
+    led = counterfactual_ledger(_counterfactual(probed, verdicts))
+    s = counterfactual_summary(led, probed["gold"], n_boot=200)
     d = s["dropped_at_consolidation"]
     assert d["recovery_rate"]["value"] == 1.0 and d["net_recovery"]["diff"] == 1.0
     assert d["collateral_loss"]["diff"] == 0.0
@@ -92,8 +92,8 @@ def test_repair_summary_metrics(probed, verdicts):
     assert "dropped_at_consolidation" in format_summary(s)
 
 
-def test_repair_is_resume_safe(probed, verdicts):
-    first = _repair(probed, verdicts, stages=["dropped_at_consolidation"])
+def test_counterfactual_is_resume_safe(probed, verdicts):
+    first = _counterfactual(probed, verdicts, stages=["dropped_at_consolidation"])
     calls = {"n": 0}
     real = probed["pipeline"].answer
 
@@ -102,7 +102,7 @@ def test_repair_is_resume_safe(probed, verdicts):
         return real(*a, **k)
 
     probed["pipeline"].answer = counting
-    again = _repair(probed, verdicts, stages=["dropped_at_consolidation"])
+    again = _counterfactual(probed, verdicts, stages=["dropped_at_consolidation"])
     assert calls["n"] == 0 and len(again) == len(first)
 
 
@@ -155,7 +155,7 @@ def test_rank_cutoff_and_length_cap(probed, toy_store, verdicts):
     assert "length_cap" in out.loc[j, "causes"]  # the answer is at the 1-sentence limit
 
 
-def test_cli_causes_and_repair(tmp_path):
+def test_cli_causes_and_counterfactual(tmp_path):
     runner = CliRunner()
     d = tmp_path / "toy"
     runner.invoke(app, ["init-toy", str(d)])
@@ -169,10 +169,35 @@ def test_cli_causes_and_repair(tmp_path):
     ):
         res = runner.invoke(app, cmd)
         assert res.exit_code == 0, res.output
-    res = runner.invoke(app, ["repair", "-c", cfg, "--dry-run"])
+    res = runner.invoke(app, ["counterfactual", "-c", cfg, "--dry-run"])
     assert '"rag_llm_calls_max": 9' in res.output
-    res = runner.invoke(app, ["repair", "-c", cfg, "--n-boot", "100"])
+    assert (
+        runner.invoke(app, ["repair", "-c", cfg, "--dry-run"]).output == res.output
+    )  # the old name still works
+    res = runner.invoke(app, ["counterfactual", "-c", cfg, "--n-boot", "100"])
     assert res.exit_code == 0, res.output
-    s = read_json(d / "runs" / "toy" / "repair_summary.json")
+    s = read_json(d / "runs" / "toy" / "counterfactual_summary.json")
     assert set(s) == set(STAGES)
     assert all(v["net_recovery"]["diff"] == 1.0 for v in s.values())
+
+
+def test_runs_from_before_the_rename_still_load(probed, verdicts, tmp_path):
+    """Runs made when this was the repair test wrote repair*.* files and an arm called 'repair'."""
+    from ragplumber.io import write_jsonl
+    from ragplumber.runs import RunFiles
+
+    rows = _counterfactual(probed, verdicts, path=tmp_path / "new.jsonl")
+    write_jsonl(
+        tmp_path / "repair.jsonl",
+        [{**r, "arm": "repair" if r["arm"] == "counterfactual" else r["arm"]} for r in rows],
+    )
+    files = RunFiles(tmp_path)
+    assert (
+        files.counterfactual == tmp_path / "repair.jsonl"
+        and files.counterfactual_summary.name == "counterfactual_summary.json"
+    )
+    again = _counterfactual(probed, verdicts, path=files.counterfactual)  # resumes: nothing left to ask
+    assert {r["arm"] for r in again} == {"counterfactual", "rerun", "placebo"} and len(again) == len(rows)
+    old = counterfactual_summary(counterfactual_ledger(again), probed["gold"], n_boot=200)
+    new = counterfactual_summary(counterfactual_ledger(rows), probed["gold"], n_boot=200)
+    assert old == new

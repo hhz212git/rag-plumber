@@ -37,13 +37,15 @@ class RunFiles:
             "answers": "answers.parquet",
             "summary": "summary.json",
             "causes": "causes.csv",
-            "repair": "repair.jsonl",
-            "repair_ledger": "repair_ledger.parquet",
-            "repair_summary": "repair_summary.json",
+            "counterfactual": "counterfactual.jsonl",
+            "counterfactual_ledger": "counterfactual_ledger.parquet",
+            "counterfactual_summary": "counterfactual_summary.json",
         }
-        if name in names:
-            return self.root / names[name]
-        raise AttributeError(name)
+        if name not in names:
+            raise AttributeError(name)
+        path = self.root / names[name]
+        old = self.root / names[name].replace("counterfactual", "repair")  # runs made before the rename
+        return old if name.startswith("counterfactual") and not path.exists() and old.exists() else path
 
 
 def _git_sha() -> str | None:

@@ -10,18 +10,18 @@ RAG Plumber is an open-source Python tool that traces every fact in a gold answe
 
 - A claim ledger: one row per gold claim and per answer claim, with a verdict at each stage.
 - A stage funnel and a failure table mapped to the seven RAG failure points of Barnett et al. (2024), with a rule-based cause for each lost claim.
-- A verified funnel: for a sample of questions, the share of each stage's lost claims that a counterfactual repair recovers, net of control and placebo runs.
+- A verified funnel: for a sample of questions, the share of each stage's lost claims that a counterfactual test recovers, net of control and placebo runs.
 - Side-by-side comparisons of pipeline configs on the same questions, with paired bootstrap intervals.
 - A judge report card that shows whether the LLM judge can be trusted on this dataset.
 
 **Goals (v1)**
 
 1. Attribute every gold claim to exactly one stage: missing from corpus, not retrieved, dropped at consolidation, retrieved but unused, or answered.
-2. Verify those labels with a counterfactual repair: put the evidence back, re-run the LLM, and report what fixing each stage recovers, with intervals.
+2. Verify those labels with a counterfactual test: put the evidence back, re-run the LLM, and report what fixing each stage recovers, with intervals.
 3. Name a likely cause inside each stage, such as a near miss, a chunk-boundary split or a redundancy penalty, mostly without model calls.
 4. Classify every answer claim by two verdicts: matches the reference, and supported by the final chunks.
 5. Compare configs fairly: same questions, paired resampling, intervals on every difference.
-6. Keep experiments cheap: cache every judge verdict, resume any run, replay retrieval changes without new LLM calls, and repair only a sample.
+6. Keep experiments cheap: cache every judge verdict, resume any run, replay retrieval changes without new LLM calls, and run the counterfactual test on only a sample.
 7. Plug into any single-shot retrieve-then-read pipeline through a three-method adapter; ship a LangChain adapter.
 
 **Non-goals (v1)**
@@ -73,13 +73,13 @@ A refusal (the answer opens with the configured refusal sentence) has no answer 
 
 **Corpus probe.** "In corpus" is tested by searching the whole store with the claim text, then asking the judge about the top N hits one at a time. A miss is an upper bound on missing content, so the probe's sensitivity is reported beside it: the share of claims already found in the candidates that the probe also finds.
 
-## Verified attribution: the repair test
+## Verified attribution: the counterfactual test
 
-A stage label is a diagnosis; the repair test checks it. For a sample of questions, RAG Plumber puts the missing evidence back, re-runs the LLM once per stage, and counts how many lost claims the answer now covers. This is the feature none of the existing tools or similar repos has: they label where a fact was lost, but none shows that fixing that stage would recover it.
+A stage label is a diagnosis; the counterfactual test checks it. For a sample of questions, RAG Plumber puts the missing evidence back, re-runs the LLM once per stage, and counts how many lost claims the answer now covers. This is the feature none of the existing tools or similar repos has: they label where a fact was lost, but none shows that fixing that stage would recover it.
 
-### Repairs by stage
+### Evidence put back, by stage
 
-| Label | Repair | Recovered means | Not recovered means |
+| Label | Evidence put back | Recovered means | Not recovered means |
 | --- | --- | --- | --- |
 | missing\_from\_corpus | Insert a chunk that states the gold claim | Adding the content would fix it | The question or the reader is the problem |
 | not\_retrieved | Insert the supporting chunk the corpus probe found | Retrieval was the cause | The reader can't use it either |
@@ -89,26 +89,26 @@ A stage label is a diagnosis; the repair test checks it. For a sample of questio
 ### Protocol
 
 1. **Sample.** Draw n questions (default 30, seeded) that lose at least one claim at the stage under test, stratified by stage.
-2. **Build the repaired context.** Keep k fixed: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. For retrieved\_not\_used, the supporting chunk moves to position 1.
-3. **Batch.** All claims a question loses at one stage share one repaired context, so the cost is one LLM call per question per stage.
+2. **Build the counterfactual context.** Keep k fixed: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. For retrieved\_not\_used, the supporting chunk moves to position 1.
+3. **Batch.** All claims a question loses at one stage share one counterfactual context, so the cost is one LLM call per question per stage.
 4. **Run two controls per sampled question.** A control re-run asks again with the original context, which measures run-to-run noise. A placebo swap inserts an irrelevant chunk the same way, which measures the disruption any swap causes.
-5. **Re-score.** Repaired, control and placebo answers go through the same scorer and verdict cache.
+5. **Re-score.** Counterfactual, control and placebo answers go through the same scorer and verdict cache.
 6. **Report recovery and side effects** with intervals from a bootstrap over the sampled questions.
 
-### Repair metrics
+### Counterfactual test metrics
 
 | Metric | Definition |
 | --- | --- |
-| Recovery rate | Lost claims the repaired answer now covers, as a share of the stage's lost claims in the sample |
+| Recovery rate | Lost claims the counterfactual answer now covers, as a share of the stage's lost claims in the sample |
 | Net recovery | Recovery rate minus the control re-run's recovery of the same claims |
-| Collateral loss | Claims covered before that the repaired answer drops, minus the placebo's rate |
+| Collateral loss | Claims covered before that the counterfactual answer drops, minus the placebo's rate |
 | Recoverable claim recall | Claim recall if the stage were fixed: current recall + the stage's lost claims × net recovery, over all gold claims |
 
 Recoverable claim recall turns the funnel into a priority list: it says what fixing each stage is worth, in the same units as the headline metric.
 
 ### Cause within a stage
 
-Each lost claim also gets one or more rule-based causes, most with no model calls. The repair test then checks the most common causes on the sample.
+Each lost claim also gets one or more rule-based causes, most with no model calls. The counterfactual test then checks the most common causes on the sample.
 
 | Stage | Cause | Rule | Model calls |
 | --- | --- | --- | --- |
@@ -125,11 +125,11 @@ Thresholds are config settings, and every cause is labelled a heuristic.
 
 ## Architecture
 
-The tool runs in four steps; reports never call a model, and the repair test calls the RAG LLM only on a sample.
+The tool runs in four steps; reports never call a model, and the counterfactual test calls the RAG LLM only on a sample.
 
-Four steps: **generate** (pipeline adapter writes run records; RAG LLM calls), **score** (answer key + judge verdicts, cached), **report** (claim ledger, verified funnel, comparisons; no model calls) and **verify** (the repair test, RAG LLM calls on a sample).
+Four steps: **generate** (pipeline adapter writes run records; RAG LLM calls), **score** (answer key + judge verdicts, cached), **report** (claim ledger, verified funnel, comparisons; no model calls) and **verify** (the counterfactual test, RAG LLM calls on a sample).
 
-Generate writes run records once. Scoring pays only for verdicts not yet in the cache. Replay and reports read saved files, so trying a new selector costs no RAG LLM calls. The repair test reads the claim ledger, re-asks sampled questions with the evidence put back, and sends the answers through the same scorer.
+Generate writes run records once. Scoring pays only for verdicts not yet in the cache. Replay and reports read saved files, so trying a new selector costs no RAG LLM calls. The counterfactual test reads the claim ledger, re-asks sampled questions with the evidence put back, and sends the answers through the same scorer.
 
 ## Spec
 
@@ -179,7 +179,7 @@ judge:
   quantize: 4bit
   prompt_version: v1
 probe: {k: 20}
-repair:
+counterfactual:
   sample: 30                            # questions per stage
   stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
   controls: [rerun, placebo]
@@ -208,7 +208,7 @@ class Store(Protocol):
     def search(self, text: str, k: int) -> list[Chunk]: ...
 ```
 
-Splitting `candidates` from `select` is what makes stage attribution, offline replay and the repair test possible: a repair calls answer with an edited chunk list. `ask_json` repairs malformed JSON (for example, stray LaTeX backslashes) and retries once.
+Splitting `candidates` from `select` is what makes stage attribution, offline replay and the counterfactual test possible: the counterfactual test calls answer with an edited chunk list. `ask_json` repairs malformed JSON (for example, stray LaTeX backslashes) and retries once.
 
 ### Judge checks
 
@@ -229,9 +229,9 @@ runs/<config-name>/
   scores.jsonl           per question: raw verdict lists
   gold_ledger.parquet    qid, persona, claim_id, claim, in_corpus, in_candidates, in_final, answered, label, causes
   answer_ledger.parquet  qid, persona, claim_id, claim, matches_reference, supported, label, refused
-  repair.jsonl           per sampled question and stage: repaired, control and placebo contexts and answers
-  repair_ledger.parquet  qid, persona, stage, claim_id, arm (repair, control, placebo), covered_after, was_covered
-  summary.json           every metric below, plus the repair metrics
+  counterfactual.jsonl   per sampled question and stage: counterfactual, control and placebo contexts and answers
+  counterfactual_ledger.parquet  qid, persona, stage, claim_id, arm (counterfactual, control, placebo), covered_after, was_covered
+  summary.json           every metric below, plus the counterfactual test metrics
 cache/verdicts.sqlite    shared by all runs
 keys/<dataset>.json      the frozen answer key, with a review flag per claim
 ```
@@ -256,7 +256,7 @@ Micro metrics pool claims across questions; macro metrics average per-question s
 | Length compliance | Answer | Answers within the persona's sentence range | Per answer |
 | Latency p50 | Answer | Median seconds per answer | Per answer |
 
-Repair metrics (recovery rate, net recovery, collateral loss, recoverable claim recall) are defined under Verified attribution.
+Counterfactual test metrics (recovery rate, net recovery, collateral loss, recoverable claim recall) are defined under Verified attribution.
 
 ### CLI
 
@@ -266,7 +266,7 @@ ragplumber probe        --config configs/sim_k5.yaml             # corpus covera
 ragplumber run          --config configs/sim_k5.yaml             # generate answers (RAG LLM calls)
 ragplumber score        --config configs/sim_k5.yaml             # judge verdicts (cached, resumable)
 ragplumber causes       --config configs/sim_k5.yaml             # rule-based cause per lost claim
-ragplumber repair       --config configs/sim_k5.yaml --sample 30 # repair test with control and placebo runs
+ragplumber counterfactual --config configs/sim_k5.yaml --sample 30 # counterfactual test with control and placebo runs
 ragplumber replay       --from runs/mmr_k5 --selector similarity:k=5   # new selector, saved candidates
 ragplumber report       runs/mmr_k5 runs/sim_k5                  # verified funnel, failure table, comparison, HTML
 ragplumber judge-check  --dataset data/qasper_dev_100.jsonl --n 25   # judge report card
@@ -296,7 +296,7 @@ Model calls happen once; everything downstream replays from saved files. That ke
 
 - RAG LLM calls = personas.
 - Judge calls ≤ answer extractions (personas) + recall checks (persona gold claims) + 2 × answer claims + chunk relevance (final k) + retrieval checks (reference claims × candidates, early stop) + probe checks (reference claims × probe k, early stop, once per dataset).
-- Repair test: RAG LLM calls = sampled questions × stages × 3 arms (repair, control, placebo); judge calls = the same per-answer checks for each new answer. At the defaults (30 questions, 3 stages) that is up to 270 RAG LLM calls, so `--dry-run` prints it before anything runs.
+- Counterfactual test: RAG LLM calls = sampled questions × stages × 3 arms (counterfactual, control, placebo); judge calls = the same per-answer checks for each new answer. At the defaults (30 questions, 3 stages) that is up to 270 RAG LLM calls, so `--dry-run` prints it before anything runs.
 - Cached pairs are subtracted, so a rerun prints close to zero.
 
 **Determinism.** Temperature 0 for both models, fixed seeds for sampling and bootstrap, pinned model revisions, and a `manifest.json` with versions and the git SHA. Two runs with the same manifest should give the same ledger.
@@ -332,7 +332,7 @@ The report card shows accuracy per test with counts, and warns when any test fal
 - The comparison table marks each difference as "holds" (interval excludes zero) or "within noise".
 - The report states the question count beside every metric. On 75 questions, a 0.03 change in claim recall may not hold; the tool should say so, not hide it.
 
-Repair estimates come from a sample, so their intervals bootstrap over the sampled questions and the report prints the sample size beside each one. Net recovery subtracts the control re-run, so a stage only gets credit for recoveries that re-asking alone would not produce.
+Counterfactual test estimates come from a sample, so their intervals bootstrap over the sampled questions and the report prints the sample size beside each one. Net recovery subtracts the control re-run, so a stage only gets credit for recoveries that re-asking alone would not produce.
 
 ## Repo layout, stack and testing
 
@@ -353,8 +353,8 @@ rag-plumber/
     replay.py            new selectors over saved candidates
     ledger.py            verdicts to gold and answer ledgers with labels
     causes.py            rule-based cause per lost claim
-    repair.py            repair test: sampling, repaired contexts, control and placebo arms
-    metrics.py           every metric in the Spec table, plus repair metrics
+    counterfactual.py    counterfactual test: sampling, counterfactual contexts, control and placebo arms
+    metrics.py           every metric in the Spec table, plus counterfactual test metrics
     stats.py             paired cluster bootstrap
     validate_judge.py    report card, specificity, human spot check
     report/              verified funnel, failure table, comparison, HTML template
@@ -389,7 +389,7 @@ rag-plumber/
 - Label tests: every gold claim gets exactly one label; the six labels sum to the claim count.
 - Funnel invariant: in corpus ≥ in candidates ≥ in final chunks, for every question.
 - Metric tests: hand-computed values for micro and macro averaging on the toy data.
-- Repair tests: with `FakePipeline`, inserting a supporting chunk recovers its claim; the placebo recovers nothing; k stays fixed; a fixed seed draws the same sample.
+- Counterfactual tests: with `FakePipeline`, inserting a supporting chunk recovers its claim; the placebo recovers nothing; k stays fixed; a fixed seed draws the same sample.
 - Cause tests: one toy claim per cause, each detected by its rule and no other.
 - Cache tests: a second `score` makes zero judge calls; changing `prompt_version` invalidates.
 - Bootstrap tests: identical configs give an interval centred on zero; a fixed seed gives identical intervals.
@@ -413,7 +413,7 @@ The repo uses public data only, and never redistributes documents it is not lice
 
 ## Task list
 
-Nine milestones, in order; M0 to M3 give a working tool on public data, M4 and M5 add replay and the repair test, and M6 to M8 make it worth sharing. Sizes are rough: S is an evening, M a weekend, L two weekends.
+Nine milestones, in order; M0 to M3 give a working tool on public data, M4 and M5 add replay and the counterfactual test, and M6 to M8 make it worth sharing. Sizes are rough: S is an evening, M a weekend, L two weekends.
 
 ### M0 · Repo setup (S)
 
@@ -470,15 +470,15 @@ Done when: `replay` runs `sim_k5` and `mmr_k8` from the `mmr_k5` run with no RAG
 ### M5 · Verified attribution (M)
 
 - [ ] `causes.py`: the eight rule-based causes, thresholds from config, several causes per claim allowed.
-- [ ] `repair.py`: seeded, stage-stratified sampling of questions with lost claims.
-- [ ] Repaired contexts per stage, keeping k fixed and replacing the lowest-ranked chunk that supports no gold claim.
+- [ ] `counterfactual.py`: seeded, stage-stratified sampling of questions with lost claims.
+- [ ] Counterfactual contexts per stage, keeping k fixed and replacing the lowest-ranked chunk that supports no gold claim.
 - [ ] Control re-run and placebo swap arms; all three arms re-scored through the cached scorer.
-- [ ] Repair metrics: recovery rate, net recovery, collateral loss, recoverable claim recall, each with a bootstrap interval and the sample size.
-- [ ] `causes` and `repair` CLI commands, both with `--dry-run` call counts.
-- [ ] Tests: repair recovers on the toy data, placebo recovers nothing, one toy claim per cause.
-- [ ] Run the repair test on the Qasper sample from M3 and note the call count and wall time.
+- [ ] Counterfactual test metrics: recovery rate, net recovery, collateral loss, recoverable claim recall, each with a bootstrap interval and the sample size.
+- [ ] `causes` and `counterfactual` CLI commands, both with `--dry-run` call counts.
+- [ ] Tests: the counterfactual arm recovers on the toy data, placebo recovers nothing, one toy claim per cause.
+- [ ] Run the counterfactual test on the Qasper sample from M3 and note the call count and wall time.
 
-Done when: `repair` produces net recovery per stage with intervals on the Qasper sample, and the placebo arm's recovery is reported beside it.
+Done when: `counterfactual` produces net recovery per stage with intervals on the Qasper sample, and the placebo arm's recovery is reported beside it.
 
 ### M6 · Judge report card (M)
 
@@ -517,10 +517,10 @@ The biggest risk is judge time on free hardware; the biggest design question is 
 | Item | Why it matters | Current plan |
 | --- | --- | --- |
 | Judge time on a T4 | Per-chunk checks multiply judge calls; 100 questions may take hours | Measure in M3; early stop and caching first; offer an OpenAI-compatible judge as the fast path |
-| Repair confounds | Inserting a chunk changes more than the evidence: length, order, the chunk it replaces | Keep k fixed, replace the lowest-ranked chunk that supports no gold claim, and subtract the placebo arm |
+| Counterfactual confounds | Inserting a chunk changes more than the evidence: length, order, the chunk it replaces | Keep k fixed, replace the lowest-ranked chunk that supports no gold claim, and subtract the placebo arm |
 | LLM run-to-run noise | Hosted models can vary even at temperature 0, so a "recovery" may be chance | The control re-run arm; net recovery subtracts it |
-| Repair cost | Up to 270 RAG LLM calls at the defaults; free API tiers cap monthly calls | `--dry-run` first; smaller samples; repair only the stages with the most loss |
-| Missing-from-corpus repair | A chunk that states the gold claim is artificial and favours recovery | Off by default; reported separately as an upper bound |
+| Counterfactual test cost | Up to 270 RAG LLM calls at the defaults; free API tiers cap monthly calls | `--dry-run` first; smaller samples; test only the stages with the most loss |
+| Missing-from-corpus counterfactual | A chunk that states the gold claim is artificial and favours recovery | Off by default; reported separately as an upper bound |
 | Per-chunk vs whole-context checks | Per-chunk misses a fact split across two chunks; whole-context can't say which chunk helped | Per-chunk for retrieval stages, whole-context for answer support; the chunk-boundary cause flags split facts |
 | Claim extraction quality | Bad gold claims skew every metric | Frozen, reviewable answer key; review flags on vague claims; extraction prompt tested in the report card |
 | Pipelines outside v1 | Query rewriting, hybrid search and agents break the nested-stage model | Document the limit; candidates must contain the final chunks; revisit after v0.1 |

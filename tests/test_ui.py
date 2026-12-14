@@ -48,7 +48,7 @@ def test_workflow_reports_progress(toy):
     assert list(starts) == list(STEP_IDS)
     for step in ("keys", "probe", "run", "score"):
         assert starts[step]["total"] == 3 and ticks[step] == 3
-    assert ticks["repair"] >= 1  # one tick per repair answer
+    assert ticks["counterfactual"] >= 1  # one tick per counterfactual answer
     assert {e["step"] for e in events if e["type"] == "finish"} == set(STEP_IDS)
     assert (cfg.run_dir / "report.html").exists()
     # a second run finds everything done: totals stay, nothing new ticks
@@ -77,7 +77,7 @@ def test_setup_helpers(toy):
     assert all(c["ok"] for c in readiness(cfg))
     found = discover_configs([toy.parent])
     assert found[0]["name"] == "toy" and found[0]["n_questions"] == 3 and found[0]["ready"]
-    est = estimate_calls(cfg, ["q1", "q2"], ["repair"])
+    est = estimate_calls(cfg, ["q1", "q2"], ["counterfactual"])
     assert est["questions"] == 2 and est["reader_calls_max"] > est["questions"] * 2
     assert safe_name("my run / v2!") == "my-run-v2"
 
@@ -125,7 +125,8 @@ def test_server_end_to_end(server):
     bad = c.post("/api/runs", json={"config": path, "qids": ["q9"], "steps": []})
     assert bad.status_code == 400 and "no gold answers" in bad.json()["error"]
     r = c.post(
-        "/api/runs", json={"config": path, "qids": ["q1", "q2", "q3"], "name": "ui test", "steps": ["repair"]}
+        "/api/runs",
+        json={"config": path, "qids": ["q1", "q2", "q3"], "name": "ui test", "steps": ["counterfactual"]},
     )
     assert r.status_code == 201
     rid = r.json()["id"]

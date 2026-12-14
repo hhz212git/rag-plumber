@@ -27,7 +27,7 @@ judge:
   model: qwen2.5:7b-instruct
   api_key_env: null
 probe: {k: 5}
-repair: {sample: 3, seed: 7}
+counterfactual: {sample: 3, seed: 7}
 output_dir: ../runs
 cache_path: ../cache/verdicts.sqlite
 keys_dir: ../keys

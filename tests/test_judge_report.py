@@ -114,9 +114,7 @@ def test_funnel_and_failure_tables(ledgers):
     assert f.attrs["n_claims"] == 7 and list(f["claims_lost"]) == [1, 1, 1, 1]
     row = f.set_index("stage").loc["dropped_at_consolidation"]
     assert row.share_recovered == pytest.approx(0.5 / 7)
-    assert (
-        row.recovered_lo == 0.0
-    )  # a negative bound is clipped: a repair cannot recover fewer than zero claims
+    assert row.recovered_lo == 0.0  # a negative bound is clipped: nothing recovers fewer than zero claims
     assert pd.isna(f.set_index("stage").loc["not_retrieved", "share_recovered"])
     t = failure_table(gold.assign(causes=""))
     assert t[t.persona == "engineering"]["claims"].sum() == 7
@@ -164,7 +162,7 @@ def test_cli_judge_check_and_report(tmp_path):
         ["causes", "-c", cfg],
     ):
         assert runner.invoke(app, cmd).exit_code == 0
-    assert runner.invoke(app, ["repair", "-c", cfg, "--n-boot", "100"]).exit_code == 0
+    assert runner.invoke(app, ["counterfactual", "-c", cfg, "--n-boot", "100"]).exit_code == 0
     res = runner.invoke(app, ["judge-check", "-c", cfg, "--n", "6"])
     assert res.exit_code == 0, res.output
     assert "WARNING: negation" in res.output
@@ -173,7 +171,12 @@ def test_cli_judge_check_and_report(tmp_path):
     res = runner.invoke(app, ["report", str(run_dir), str(run_dir), "--n-boot", "100"])
     assert res.exit_code == 0, res.output
     page = (run_dir / "report.html").read_text()
-    assert 'class="pd-svg"' in page and "Repair test" in page and "Judge report card" in page
+    assert (
+        'class="pd-svg"' in page
+        and "Counterfactual test" in page
+        and "ceiling if fixed" in page
+        and "Judge report card" in page
+    )
     assert page.index("<h3>Questions</h3>") < page.index(
         "<h3>Where gold claims are lost</h3>"
     )  # questions lead each run
@@ -187,7 +190,7 @@ def test_cli_judge_check_and_report(tmp_path):
     assert not (run_dir / "figures").exists() and "data:image" not in page  # one HTML file, no embedded chart
 
 
-def test_build_report_without_repair(toy_run, ledgers, tmp_path):
+def test_build_report_without_counterfactual(toy_run, ledgers, tmp_path):
     from ragplumber.io import write_json
     from ragplumber.metrics import summarize
     from ragplumber.runs import RunFiles
@@ -200,4 +203,4 @@ def test_build_report_without_repair(toy_run, ledgers, tmp_path):
     answers.to_parquet(files.answers)
     write_json(files.summary, summarize(gold, ac, answers, toy_run["scores"]))
     page = build_report([toy_run["dir"]], tmp_path / "r.html", n_boot=50).read_text()
-    assert "Repair test" not in page and "Failure table" in page
+    assert "Counterfactual test" not in page and "Failure table" in page

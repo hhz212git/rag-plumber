@@ -27,7 +27,11 @@ def test_config_roundtrip(tmp_path):
     assert cfg.persona_prompt("engineering") == "Answer precisely."
     assert len(cfg.config_hash()) == 16
     with pytest.raises(ValueError):
-        Config.model_validate({"name": "t", "dataset": "d", "repair": {"stages": ["nope"]}})
+        Config.model_validate({"name": "t", "dataset": "d", "counterfactual": {"stages": ["nope"]}})
+    old = Config.model_validate(
+        {"name": "t", "dataset": "d", "repair": {"sample": 4}}
+    )  # the old key still loads
+    assert old.counterfactual.sample == 4
 
 
 def test_selector_spec():

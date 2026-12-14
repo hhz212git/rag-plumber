@@ -14,7 +14,7 @@ class Pipeline(Protocol):
     """A single-shot retrieve-then-read pipeline split into its three stages.
 
     Splitting ``candidates`` from ``select`` is what makes stage attribution and offline replay possible;
-    ``answer`` taking an explicit chunk list is what makes the repair test possible.
+    ``answer`` taking an explicit chunk list is what makes the counterfactual test possible.
     """
 
     def candidates(self, question: str, k: int) -> list[Chunk]: ...

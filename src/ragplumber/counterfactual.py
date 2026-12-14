@@ -1,14 +1,18 @@
-"""The repair test: put the missing evidence back, re-run the LLM, and count what the answer now covers.
+"""The counterfactual test: for claims lost at a stage, give the reader the context that stage should have produced,
+ask again, and count what the answer now covers. Nothing in the pipeline is changed.
+
+It checks each diagnosis (if the evidence had arrived, would the claim have been answered?) and estimates what fixing
+a stage is worth. That estimate is a ceiling: the test supplies exactly the right evidence, which a real fix won't.
 
 For each stage under test, a seeded sample of questions that lose at least one claim at that stage is re-asked
 three ways (arms):
 
-- **repair**: the evidence put back (inserted, swapped in, or moved to the front; k stays fixed)
+- **counterfactual**: the evidence put back (inserted, swapped in, or moved to the front; k stays fixed)
 - **rerun** (control): the original context, unchanged; measures run-to-run noise
 - **placebo** (control): an irrelevant chunk inserted or moved the same way; measures the disruption of any swap
 
-Net recovery = repair recovery minus rerun recovery. Collateral loss = claims covered before that the repaired
-answer drops, minus the placebo's rate.
+Net recovery = counterfactual recovery minus rerun recovery. Collateral loss = claims covered before that the
+counterfactual answer drops, minus the placebo's rate.
 """
 
 from __future__ import annotations
@@ -24,7 +28,8 @@ from .io import append_jsonl, read_jsonl
 from .stats import PerQuestion, bootstrap_ci, paired_bootstrap, per_question
 from .types import Chunk, Question
 
-ARMS = ("repair", "rerun", "placebo")
+ARMS = ("counterfactual", "rerun", "placebo")
+OLD_ARMS = {"repair": "counterfactual"}  # records written before the rename
 
 
 def sample_questions(
@@ -40,7 +45,7 @@ def sample_questions(
 
 
 def _protected_positions(score: dict, n_final: int) -> set[int]:
-    """Final positions that support at least one gold claim (of any persona); repairs never overwrite them."""
+    """Final positions that support at least one gold claim (of any persona); put-back evidence never overwrites them."""
     prot = set()
     for ps in score["personas"].values():
         prot |= {p for p in ps["gold"]["final_support"] if p is not None}
@@ -66,10 +71,10 @@ def _evidence(stage: str, lost: pd.DataFrame, row: dict, coverage: dict | None) 
             ch = row["final"][int(r.final_pos)]
         else:  # missing_from_corpus: a synthetic chunk stating the claim (an upper bound, off by default)
             ch = {
-                "doc_id": "__repair__",
-                "chunk_id": f"__repair__#{r.claim_id}",
+                "doc_id": "__counterfactual__",
+                "chunk_id": f"__counterfactual__#{r.claim_id}",
                 "text": r.claim,
-                "source": "repair",
+                "source": "counterfactual",
                 "index": -1,
             }
         if ch:
@@ -77,7 +82,7 @@ def _evidence(stage: str, lost: pd.DataFrame, row: dict, coverage: dict | None) 
     return list(ev.values())
 
 
-def repaired_context(stage: str, row: dict, score: dict, evidence: list[dict]) -> list[dict]:
+def counterfactual_context(stage: str, row: dict, score: dict, evidence: list[dict]) -> list[dict]:
     final = [dict(c) for c in row["final"]]
     if stage == "retrieved_not_used":
         ids = {c["chunk_id"] for c in evidence}
@@ -125,7 +130,7 @@ def _chunks(records: list[dict]) -> list[Chunk]:
     return [Chunk.from_record(r) for r in records]
 
 
-def run_repair(
+def run_counterfactual(
     pipeline,
     gold: pd.DataFrame,
     dataset: dict[str, Question],
@@ -139,11 +144,11 @@ def run_repair(
     seed: int,
     arms: tuple[str, ...] = ARMS,
     personas: list[str] | None = None,
-    out_path: str | Path = "repair.jsonl",
+    out_path: str | Path = "counterfactual.jsonl",
     log=print,
 ) -> list[dict]:
     """Run every arm for every sampled (question, stage). Resume-safe on (qid, persona, stage, arm)."""
-    rows = read_jsonl(out_path)
+    rows = [{**r, "arm": OLD_ARMS.get(r["arm"], r["arm"])} for r in read_jsonl(out_path)]
     done = {(r["qid"], r["persona"], r["stage"], r["arm"]) for r in rows}
     personas_by_qid = {q: (personas or [dataset[q].reference]) for q in scores}
     for stage in stages:
@@ -165,7 +170,7 @@ def run_repair(
                 covered_before = g[g["answered"]]
                 rng = random.Random(f"{seed}:{stage}:{qid}:{persona}")
                 contexts = {
-                    "repair": repaired_context(stage, row, score, evidence),
+                    "counterfactual": counterfactual_context(stage, row, score, evidence),
                     "rerun": [dict(c) for c in row["final"]],
                     "placebo": placebo_context(
                         stage,
@@ -199,17 +204,17 @@ def run_repair(
                     append_jsonl(out_path, rec)
                     rows.append(rec)
                     done.add((qid, persona, stage, arm))
-                    log(f"repaired {stage} {qid} {persona} {arm}")
+                    log(f"tested {stage} {qid} {persona} {arm}")
     return rows
 
 
-def repair_ledger(rows: list[dict]) -> pd.DataFrame:
+def counterfactual_ledger(rows: list[dict]) -> pd.DataFrame:
     recs = [
         {
             "qid": r["qid"],
             "persona": r["persona"],
             "stage": r["stage"],
-            "arm": r["arm"],
+            "arm": OLD_ARMS.get(r["arm"], r["arm"]),
             "kind": kind,
             "claim_id": t["claim_id"],
             "covered": t["covered"],
@@ -225,8 +230,11 @@ def _pq(df: pd.DataFrame, value: str) -> PerQuestion:
     return per_question(df.assign(v=df[value].astype(float)), "v")
 
 
-def repair_summary(ledger: pd.DataFrame, gold: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
-    """Recovery, net recovery, collateral loss and recoverable claim recall per stage, with bootstrap intervals."""
+def counterfactual_summary(
+    ledger: pd.DataFrame, gold: pd.DataFrame, n_boot: int = 2000, seed: int = 0
+) -> dict:
+    """Recovery, net recovery, collateral loss and recoverable claim recall (a ceiling) per stage, with bootstrap
+    intervals."""
     out: dict = {}
     if ledger.empty:
         return out
@@ -238,9 +246,11 @@ def repair_summary(ledger: pd.DataFrame, gold: pd.DataFrame, n_boot: int = 2000,
         tgt = s[s["kind"] == "target"]
         was = s[s["kind"] == "was_covered"].assign(lost=lambda d: ~d["covered"].astype(bool))
         arm = {a: tgt[tgt["arm"] == a] for a in ARMS}
-        rec = bootstrap_ci(_pq(arm["repair"], "covered"), n_boot, seed)
+        rec = bootstrap_ci(_pq(arm["counterfactual"], "covered"), n_boot, seed)
         net = (
-            paired_bootstrap(_pq(arm["rerun"], "covered"), _pq(arm["repair"], "covered"), n_boot, seed)
+            paired_bootstrap(
+                _pq(arm["rerun"], "covered"), _pq(arm["counterfactual"], "covered"), n_boot, seed
+            )
             if len(arm["rerun"])
             else None
         )
@@ -248,7 +258,7 @@ def repair_summary(ledger: pd.DataFrame, gold: pd.DataFrame, n_boot: int = 2000,
         if len(was[was["arm"] == "placebo"]):
             coll = paired_bootstrap(
                 _pq(was[was["arm"] == "placebo"], "lost"),
-                _pq(was[was["arm"] == "repair"], "lost"),
+                _pq(was[was["arm"] == "counterfactual"], "lost"),
                 n_boot,
                 seed,
             )
@@ -266,7 +276,7 @@ def repair_summary(ledger: pd.DataFrame, gold: pd.DataFrame, n_boot: int = 2000,
             }
         out[stage] = {
             "n_questions": int(tgt["qid"].nunique()),
-            "n_target_claims": int(len(arm["repair"])),
+            "n_target_claims": int(len(arm["counterfactual"])),
             "lost_claims_total": lost_total,
             "recovery_rate": rec,
             "rerun_recovery": _f(arm["rerun"]["covered"].mean()) if len(arm["rerun"]) else None,
@@ -285,7 +295,7 @@ def _f(x) -> float | None:
 
 def format_summary(summary: dict) -> str:
     lines = [
-        "| stage | questions | recovery (95% CI) | rerun | placebo | net recovery (95% CI) | collateral | claim recall (micro) now -> if fixed |",
+        "| stage | questions | recovery (95% CI) | rerun | placebo | net recovery (95% CI) | collateral | claim recall (micro) now -> ceiling if fixed |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
 
