@@ -17,9 +17,16 @@ its claims and their causes.*
 Most RAG evaluators give you a score. RAG Plumber follows every fact in the gold answer through the pipeline and
 tells you where it was lost: not in the corpus, not retrieved, dropped by the reranker or selector, or retrieved but
 ignored by the LLM. Then it checks its own diagnosis with a **counterfactual test**: if a stage had done its job,
-would the fact have been answered? For a sample of questions it rebuilds the context with the evidence put back,
-asks the LLM again, and counts how many lost facts come back, against a control rerun and a placebo swap. Nothing in
+would the fact have reached the answer? For a sample of questions it fixes that stage's output, runs the rest of
+the pipeline again, and counts how many lost facts come back, against a control rerun and a placebo swap. Nothing in
 your pipeline changes. A stage only gets credit for recoveries that re-asking alone would not produce.
+
+![The counterfactual test for the same run: what if each stage worked?](docs/img/counterfactual_genai_rag.png)
+
+*The counterfactual test for the same run, shown under the diagram in the report. Each row asks what would happen if
+one stage worked; its bar is the claims lost there, split by whether they reached the answer once that stage's output
+was fixed, and if not, where they were lost again. Here 4 of the 6 claims the consolidator dropped still weren't used
+by the reader, so the reader is the bigger problem for them.*
 
 The output is a priority list in the units you already track. In the run above, for instance, consolidation
 loses the most claims, and the counterfactual test estimates that fixing it could raise claim recall from 0.57 to
@@ -35,7 +42,8 @@ questions also give wide intervals, so run more before acting on a ranking.
   hallucination or self-knowledge.
 - **Verified attribution.** The counterfactual test confirms or rejects each stage as the cause, and measures
   recovery, net recovery, collateral loss and *recoverable claim recall* (a ceiling on what fixing the stage is
-  worth) per stage, each with a bootstrap interval.
+  worth) per stage, each with a bootstrap interval. The report shows it as its own visual under the diagram: what if
+  each stage worked, and would the correct answer get to the user?
 - **A cause inside each stage.** Rule-based and mostly free: near miss, vocabulary gap, chunk-boundary split,
   redundancy penalty, rank cutoff, mid-context, length cap, distractors.
 - **Free what-ifs.** Replay a different selector (similarity, MMR with any lambda, another final k) over the saved
@@ -54,8 +62,9 @@ questions also give wide intervals, so run more before acting on a ranking.
 ```bash
 pip install "rag-plumber @ git+https://github.com/hhz212git/rag-plumber"
 ragplumber init-toy toy && cd toy
-for step in "keys build" probe run score causes counterfactual judge-check; do ragplumber $step -c toy.yaml; done
-ragplumber report runs/toy                 # opens as runs/toy/report.html
+ragplumber keys build -c toy.yaml
+for step in probe run score causes counterfactual judge-check; do ragplumber "$step" -c toy.yaml || break; done
+ragplumber report runs/toy                 # writes runs/toy/report.html
 ```
 
 The toy is a three-question test fixture with a scripted pipeline and a rule-based judge, built so every label,
@@ -110,7 +119,8 @@ cancel button. If a step fails, its section turns red and the page says how to f
 
 **Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, a
 diagram of the pipeline showing where they were lost (select a failure point to list its claims), then the
-counterfactual test, failure table and per-question detail. Past runs stay listed and can be reopened.
+counterfactual test asking what would happen if each stage worked, the failure table and per-question detail. Past
+runs stay listed and can be reopened.
 
 ![The dashboard for the finished run, with the questions and the pipeline diagram](docs/img/ui_dashboard.png)
 
@@ -145,10 +155,14 @@ seen.
    against the corpus, the candidates, the final chunks and the answer. Answer claims are checked against the
    reference and the final chunks.
 3. **Report.** The verdicts reduce to stage labels, metrics, causes and comparisons with no further model calls.
-4. **Verify.** The counterfactual test re-asks a seeded sample of questions with the evidence put back (k fixed;
-   the lowest-ranked chunk that supports no gold claim is replaced, or the evidence is moved to the front when it was
-   retrieved but unused), alongside a control rerun and a placebo swap. If the lost claims come back, the stage was
-   the cause; if they don't, the problem is further downstream. Nothing in your pipeline is changed.
+4. **Verify.** The counterfactual test fixes one stage's output for a seeded sample of questions and runs the rest
+   of the pipeline as it is, alongside a control rerun and a placebo swap (k stays fixed). At the database, a chunk
+   with the fact is added to the index: for a fact split across two neighbouring chunks, the two joined. It enters
+   the candidates only if it ranks in the top k, then the consolidator and the reader run. At the retriever, the
+   chunk the corpus probe found goes first among the candidates and the consolidator decides. At the consolidator,
+   the dropped chunk goes into the final context. A claim that comes back confirms the stage as the cause; one that
+   doesn't is shown where it was lost again. Nothing in your pipeline is changed. The reader isn't tested: claims
+   lost there were already in its context, so no change to that context can stand in for a better reader.
 
 | Gold-claim label | Failure point in the diagram | Meaning | What to fix |
 | --- | --- | --- | --- |
@@ -171,6 +185,31 @@ seen.
   knowledge with no support in the final chunks. Those count as answered, not lost; select them to see which.
 - Select a failure point to list its claims by question, with cause tags such as rank cutoff or length cap, and a
   link to each question's full record further down the report.
+
+### Reading the counterfactual test
+
+The diagram shows the pipeline as it is; the counterfactual test, under it, shows what would happen if each stage
+worked. It has one row per stage it can test (the database, the retriever and the consolidator), following the same
+persona switch. The reader has no row: its context already held the evidence, so the test has nothing to put back.
+
+- Each bar is the claims lost at that stage, on one scale for every stage, so the longest bar is where most claims
+  are lost. It is split into claims that reached the answer once the stage was fixed (green), claims that also
+  reached it without the fix, on the rerun or the placebo, so the fix may not be what brought them back (hatched
+  green), claims still lost, in three shades of red by where they were lost again (the retriever, the consolidator
+  or the reader), and claims that weren't tested (grey). Each part shows its count when it fits; hover over it for
+  the count and share.
+- A claim lost again at a later stage points there: one fixed at the retriever but dropped by the consolidator is
+  also a consolidator problem, and one that reached the reader's context and still wasn't used points to the reader.
+- At the database, only facts split across two neighbouring chunks are tested by default, since the two joined are
+  real text. A fact no chunk holds is tested only with `counterfactual.synthetic_chunks: true`, which adds the
+  claim's own text as a chunk. That is a best case, and the row says so.
+- The bar shows claim recall today and the most fixing that stage could add, net of what the rerun brings back
+  anyway. That is a ceiling, since the test supplies exactly the right evidence and a real fix won't.
+- With at least 5 tested questions, a stage is marked **Confirmed as a cause** when its recovery net of the rerun
+  stays above zero across its bootstrap interval, and **Not confirmed** when it could be zero. With fewer, the row
+  says there are too few questions to call.
+- Hover over a verdict for the rule behind it. The numbers (recovery, rerun, placebo, net recovery and collateral
+  loss) are under "The numbers behind it". To see individual claims, select a failure point on the diagram above.
 
 Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design is in [docs/design.md](docs/design.md).
 

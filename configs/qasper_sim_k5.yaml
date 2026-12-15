@@ -32,7 +32,7 @@ judge:
 probe: {k: 20}
 counterfactual:
   sample: 30
-  stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
+  stages: [missing_from_corpus, not_retrieved, dropped_at_consolidation]
   controls: [rerun, placebo]
   seed: 7
 output_dir: ../runs

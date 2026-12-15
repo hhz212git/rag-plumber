@@ -14,7 +14,7 @@ from ..workflow import STEPS, Cancelled, Progress, run_steps
 LOG_LINES = 300
 
 
-def explain(exc: BaseException) -> str:
+def explain(exc: BaseException, run_dir: Path | None = None) -> str:
     """A plain-language fix for the failures people actually hit."""
     text = f"{type(exc).__name__}: {exc}"
     low = text.lower()
@@ -24,6 +24,16 @@ def explain(exc: BaseException) -> str:
         return "The model server does not have this model. For Ollama, run `ollama pull <model>`."
     if "connecterror" in low or "connection refused" in low or "all connection attempts failed" in low:
         return "Could not reach the model server. Start it (for Ollama: `brew services start ollama`) and try again."
+    quota = any(
+        w in low for w in ("/ month", "per month", "monthly", "trial key", "quota", "insufficient_quota")
+    )
+    if quota and ("429" in low or "rate limit" in low or "insufficient_quota" in low):
+        report = f"`ragplumber report {run_dir}`" if run_dir else "`ragplumber report` on this run's folder"
+        return (
+            "This API key has used up its quota (a Cohere trial key allows 1,000 calls a month), so waiting a minute "
+            "won't help. Use a key with a higher limit, or wait for the quota to reset; finished work is kept and the "
+            f"run picks up where it stopped. To see the results so far, run {report}."
+        )
     if "429" in low or "rate limit" in low:
         return "The API is rate-limiting requests. Wait a minute and run again; finished work is kept."
     if "docs.jsonl" in low or "no such file" in low:
@@ -130,7 +140,7 @@ class Job:
                 self.state["error"] = {
                     "step": self.state["current"],
                     "message": f"{type(exc).__name__}: {exc}",
-                    "hint": explain(exc),
+                    "hint": explain(exc, self.run_dir),
                 }
                 self.state["log"].append(traceback.format_exc(limit=3))
         with self._lock:

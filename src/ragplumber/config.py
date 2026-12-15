@@ -11,6 +11,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 STAGES = ("missing_from_corpus", "not_retrieved", "dropped_at_consolidation", "retrieved_not_used")
+# Stages the counterfactual test can check. The reader isn't one: its input already held the evidence, so no change to
+# that input can stand in for a better reader.
+CF_STAGES = STAGES[:3]
 DEFAULT_REFUSAL = "I don't know based on the available documents."
 
 
@@ -86,7 +89,10 @@ class ProbeCfg(_Model):
 
 class CounterfactualCfg(_Model):
     sample: int = 30
-    stages: list[str] = Field(default_factory=lambda: list(STAGES[1:]))
+    stages: list[str] = Field(default_factory=lambda: list(CF_STAGES))
+    # At the database, also test facts no chunk contains by adding the claim's own text as a chunk (a best case).
+    # Without it, only facts split across two neighbouring chunks are tested there, using the two joined.
+    synthetic_chunks: bool = False
     controls: list[Literal["rerun", "placebo"]] = Field(default_factory=lambda: ["rerun", "placebo"])
     personas: list[str] | None = None  # None = each question's reference persona
     seed: int = 7
@@ -94,9 +100,12 @@ class CounterfactualCfg(_Model):
     @field_validator("stages")
     @classmethod
     def _known(cls, v: list[str]) -> list[str]:
-        bad = [s for s in v if s not in STAGES]
+        v = [
+            s for s in v if s != "retrieved_not_used"
+        ]  # older configs listed the reader; it is no longer tested
+        bad = [s for s in v if s not in CF_STAGES]
         if bad:
-            raise ValueError(f"unknown counterfactual test stages {bad}; choose from {STAGES}")
+            raise ValueError(f"unknown counterfactual test stages {bad}; choose from {CF_STAGES}")
         return v
 
 

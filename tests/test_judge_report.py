@@ -173,7 +173,7 @@ def test_cli_judge_check_and_report(tmp_path):
     page = (run_dir / "report.html").read_text()
     assert (
         'class="pd-svg"' in page
-        and "Counterfactual test" in page
+        and "Counterfactual Test: What if each stage worked?" in page
         and "ceiling if fixed" in page
         and "Judge report card" in page
     )
@@ -203,4 +203,83 @@ def test_build_report_without_counterfactual(toy_run, ledgers, tmp_path):
     answers.to_parquet(files.answers)
     write_json(files.summary, summarize(gold, ac, answers, toy_run["scores"]))
     page = build_report([toy_run["dir"]], tmp_path / "r.html", n_boot=50).read_text()
-    assert "Counterfactual test" not in page and "Failure table" in page
+    assert (
+        '<section class="cf">' not in page  # no counterfactual section without the test
+        and "Failure table" in page
+    )
+
+
+def _cf_fixture(n_questions: int):
+    """n questions, each losing one claim at consolidation (always recovered with the evidence, never by the
+    rerun), one at the retriever (never recovered) and one at the reader (tested by older runs, now ignored), plus
+    one answered claim; engineering is the reference."""
+    gold, rows = [], []
+    for i in range(n_questions):
+        q = f"q{i}"
+        for j, (label, back) in enumerate(
+            [
+                ("dropped_at_consolidation", True),
+                ("not_retrieved", False),
+                ("retrieved_not_used", False),
+                ("answered", None),
+            ]
+        ):
+            for persona in ("engineering", "marketing"):
+                gold.append(
+                    {
+                        "qid": q,
+                        "persona": persona,
+                        "is_reference": persona == "engineering",
+                        "claim": f"{q} claim {j}",
+                        "claim_id": f"{q}:{persona}:{j}",
+                        "label": label,
+                        "answered": label == "answered",
+                        "causes": "",
+                    }
+                )
+            if back is not None:
+                for arm, covered in (
+                    ("repair", back),
+                    ("rerun", False),
+                    ("placebo", False),
+                ):  # old arm name on purpose
+                    rows.append(
+                        {
+                            "qid": q,
+                            "persona": "engineering",
+                            "stage": label,
+                            "arm": arm,
+                            "target": [{"claim_id": f"{q}:engineering:{j}", "covered": covered}],
+                            "was_covered": [],
+                        }
+                    )
+    return pd.DataFrame(gold), rows
+
+
+def test_pipeline_view_counterfactual_results():
+    gold, rows = _cf_fixture(6)
+    v = pipeline_view(gold, {}, {"counterfactual": {"seed": 0}}, rows)
+    res = v["counterfactual"][v["default"]]
+    assert res["dropped_at_consolidation"]["verdict"] == "confirmed"
+    assert res["not_retrieved"]["verdict"] == "not_confirmed"
+    assert "retrieved_not_used" not in res  # the reader isn't tested; older runs' records are ignored
+    cons = res["dropped_at_consolidation"]
+    assert cons["questions"] == 6 and cons["now"] == 0.25 and cons["ceiling"] == 0.5
+    eng = [c for c in v["claims"] if c["persona"] == "engineering"]
+    assert {c["label"]: (c["cf"] or {}).get("with") for c in eng} == {
+        "dropped_at_consolidation": True,
+        "not_retrieved": False,
+        "retrieved_not_used": None,
+    }
+    lost = {c["label"]: c["cf"]["lost_at"] for c in eng if c["cf"]}
+    assert lost == {
+        "dropped_at_consolidation": None,
+        "not_retrieved": "reader",
+    }  # older rows: lost at the reader
+    assert all(c["cf"] is None for c in v["claims"] if c["persona"] == "marketing")  # marketing wasn't tested
+    assert v["counterfactual"]["p:marketing"] == {}
+
+    few = pipeline_view(*_cf_fixture(2)[:1], {}, None, _cf_fixture(2)[1])
+    assert {r["verdict"] for r in few["counterfactual"][few["default"]].values()} == {"too_few"}
+    none = pipeline_view(gold, {}, None)
+    assert all(c["cf"] is None for c in none["claims"]) and none["counterfactual"][none["default"]] == {}

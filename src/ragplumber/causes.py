@@ -20,7 +20,8 @@ from .text import overlap
 from .types import Question
 
 
-def _boundary_split(claim: str, store, verdicts: Verdicts, k: int) -> bool:
+def boundary_pair(claim: str, store, verdicts: Verdicts, k: int):
+    """Two neighbouring chunks that support the claim only when joined, in document order, or None."""
     seen = set()
     for hit in store.search(claim, k):
         for nb in store.neighbours(hit):
@@ -30,8 +31,12 @@ def _boundary_split(claim: str, store, verdicts: Verdicts, k: int) -> bool:
             seen.add(pair)
             first, second = (hit, nb) if hit.index < nb.index else (nb, hit)
             if verdicts.supports(claim, first.text + " " + second.text):
-                return True
-    return False
+                return first, second
+    return None
+
+
+def _boundary_split(claim: str, store, verdicts: Verdicts, k: int) -> bool:
+    return boundary_pair(claim, store, verdicts, k) is not None
 
 
 def claim_causes(

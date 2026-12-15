@@ -41,6 +41,25 @@
   .pd-panel { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-top:8px; }
   .pd-panel h4 { margin:0 0 2px; font-size:14px; } .pd-panel p { margin:2px 0 8px; } .pd-panel ul { margin:2px 0 10px; padding-left:20px; }
   .pd-panel li { margin:3px 0; } .pd-q { margin-top:8px; } .pd-q a { color:var(--accent); font-weight:600; margin-right:6px; }
+  .cf { margin-top:28px; } .cf h3 { margin-bottom:6px; } .cf-summary { margin:0; max-width:760px; }
+  .cf-rows { border:1px solid var(--line); border-radius:8px; margin-top:10px; }
+  .cf-row { display:grid; grid-template-columns:minmax(170px,1.1fr) minmax(220px,1.6fr) minmax(160px,1fr) minmax(130px,.8fr); gap:14px; align-items:center; padding:10px 14px; }
+  .cf-row + .cf-row { border-top:1px solid var(--line); }
+  .cf-stage b { display:block; } .cf-cap { display:block; font-size:12.5px; color:var(--muted); margin-top:3px; } .cf-cap b { color:var(--fg); }
+  .cf-bar { display:flex; height:16px; gap:1px; border-radius:3px; overflow:hidden; min-width:14px; }
+  .cf-seg { min-width:3px; font-size:11px; line-height:16px; text-align:center; overflow:hidden; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .cf-seg.cf-tight { color:transparent !important; }
+  .cf-ev { background:var(--ok); color:var(--bg); } .cf-reader { background:var(--leak); color:var(--bg); }
+  .cf-consolidator { background:rgba(var(--leak-rgb),.6); color:var(--fg); } .cf-retriever { background:rgba(var(--leak-rgb),.3); color:var(--fg); }
+  .cf-any { background:repeating-linear-gradient(135deg, rgba(var(--ok-rgb),.55) 0 3px, rgba(var(--ok-rgb),.25) 3px 6px); color:var(--fg); }
+  .cf-un { background:var(--stage); color:var(--muted); box-shadow:inset 0 0 0 1px var(--stage-line); }
+  .cf-gainbar { position:relative; height:8px; background:var(--soft); border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .cf-gainbar i { position:absolute; top:0; bottom:0; } .cf-now { left:0; background:var(--stage-line); } .cf-up { background:var(--ok); }
+  .chip.v-confirmed { color:var(--ok); border-color:var(--ok); } .chip.v-not_confirmed { color:var(--leak); border-color:var(--leak); }
+  .cf-legend { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12.5px; color:var(--muted); margin:8px 0 0; }
+  .cf-legend span { display:inline-flex; align-items:center; gap:5px; } .cf-legend i { display:inline-block; width:14px; height:10px; border-radius:2px; }
+  .cf-numbers { margin-top:10px; }
+  @media (max-width:760px) { .cf-row { grid-template-columns:1fr; gap:6px; } }
   .chip { display:inline-block; font-size:11.5px; padding:0 7px; margin-left:4px; border-radius:9px; background:var(--soft); border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
 </style>
 </head>
@@ -73,19 +92,7 @@
 </div>
 
 <h3>Where gold claims are lost</h3>
-{% with p = r.pipeline, n_questions = r.summary.n_questions %}{% include "pipeline.html.j2" %}{% endwith %}
-
-{% if r.counterfactual %}
-<h3>Counterfactual test</h3>
-<p>Would the lost claims have been answered if each stage had done its job? For a sample of questions, the reader is
-asked again with the missing evidence put back, alongside an unchanged rerun and a placebo swap. Nothing in the
-pipeline is changed. A stage whose claims come back is confirmed as the cause; one whose claims don't points further
-downstream.</p>
-<table><tr><th>stage</th><th>questions</th><th>recovery</th><th>rerun</th><th>placebo</th><th>net recovery (95% CI)</th><th>collateral loss</th><th>claim recall now to ceiling if fixed</th></tr>
-{% for row in r.counterfactual %}<tr>{% for v in row %}<td{% if not loop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
-</table>
-<p class="muted">Net recovery subtracts the control rerun; collateral loss is net of the placebo. Intervals bootstrap over the sampled questions. The claim recall if fixed is a ceiling: the test supplies exactly the right evidence, which a real fix to the stage won't.</p>
-{% endif %}
+{% with p = r.pipeline, n_questions = r.summary.n_questions, cf_rows = r.counterfactual %}{% include "pipeline.html.j2" %}{% endwith %}
 
 <h3>Metrics</h3>
 <details><summary>All metrics</summary>
@@ -141,6 +148,7 @@ function openQuestion(id) {
   if (!d) return;
   d.style.display = ""; d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" });
 }
+function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
 function esc(t) { const e = document.createElement("span"); e.textContent = t; return e.innerHTML; }
 function pct(n, d) { return d ? Math.round(100 * n / d) + "%" : "0%"; }
 function initPipeline(root) {
@@ -174,6 +182,7 @@ function initPipeline(root) {
     if (clean) panel.innerHTML = "<h4>No gold claims lost</h4><p>All " + c.total + " gold claims from the " + viewLabel() +
       " answers made it into the answer" + (c.answered_from_model ? ", " + c.answered_from_model + " of them from the model's own knowledge." : ".") + "</p>";
     else renderPanel();
+    renderCf();
   }
   function renderPanel() {
     const c = d.counts[view], f = d.failure_points[sel], n = c[sel];
@@ -193,6 +202,91 @@ function initPipeline(root) {
         xs.map(x => "<li>" + esc(x.claim) + x.causes.map(k => '<span class="chip">' + esc(k) + "</span>").join("") + "</li>").join("") + "</ul>";
     }
     panel.innerHTML = head + (chips ? "<p>Causes: " + chips + "</p>" : "") + (body || '<p class="muted">No claims here for this view.</p>');
+  }
+  const cfRoot = root.querySelector(".cf");
+  const CF_STAGES = [["missing_from_corpus", "If the database had it"], ["not_retrieved", "If the retriever worked"],
+    ["dropped_at_consolidation", "If the consolidator worked"]];
+  const LOST_AT = ["retriever", "consolidator", "reader"];
+  const STILL = { retriever: "not retrieved", consolidator: "dropped by the consolidator", reader: "not used by the reader" };
+  const ABSENT = "absent from corpus";
+  const cfResult = k => (d.counterfactual[view] || {})[k];
+  function cfOutcome(x) {
+    if (!x.cf) return "un";
+    if (x.cf.with) return x.cf.rerun || x.cf.placebo ? "any" : "ev";
+    return LOST_AT.includes(x.cf.lost_at) ? x.cf.lost_at : "reader";
+  }
+  function cfStats(k) {
+    const s = { ev: 0, any: 0, retriever: 0, consolidator: 0, reader: 0, un: 0, absent: 0, synthetic: 0 };
+    for (const x of d.claims) if (x.label === k && inView(x)) {
+      const o = cfOutcome(x); s[o]++;
+      if (x.causes.includes(ABSENT)) { if (o === "un") s.absent++; else s.synthetic++; }
+    }
+    s.lost = s.retriever + s.consolidator + s.reader;
+    s.tested = s.ev + s.any + s.lost; s.back = s.ev + s.any; s.n = s.tested + s.un;
+    return s;
+  }
+  const CF_ORDER = ["ev", "any", "retriever", "consolidator", "reader", "un"];
+  const CF_SEG = { ev: "reached the answer", any: "reached it, but also without the fix", retriever: "still lost at the retriever",
+    consolidator: "still lost at the consolidator", reader: "still lost at the reader", un: "not tested" };
+  function cfBar(st, max) {
+    if (!st.n) return "";
+    const width = Math.max(100 * st.n / max, 6), parts = CF_ORDER.filter(o => st[o]);
+    const segs = parts.map(o =>
+      '<span class="cf-seg cf-' + o + '" style="flex:' + st[o] + ' 1 0" title="' + st[o] + " " + CF_SEG[o] + " (" + pct(st[o], st.n) + ')">' + st[o] + "</span>").join("");
+    return '<div class="cf-bar" style="width:' + width.toFixed(1) + '%" role="img" aria-label="' +
+      parts.map(o => st[o] + " " + CF_SEG[o]).join(", ") + '">' + segs + "</div>";
+  }
+  function cfStill(st) {
+    const at = LOST_AT.filter(w => st[w]);
+    if (!at.length) return "";
+    if (at.length === 1) return " · " + st[at[0]] + " still " + STILL[at[0]];
+    return " · still lost: " + at.map(w => st[w] + " at the " + w).join(", ");
+  }
+  function cfUntested(k, st) {
+    if (k !== "missing_from_corpus") return "";
+    if (st.synthetic) return " · " + st.synthetic + " used the claim's own text (a best case)";
+    if (!st.absent || d.synthetic_chunks) return "";
+    return " · " + (st.absent === st.un ? "" : st.absent + " ") + "no chunk holds " + (st.absent === 1 ? "the fact" : "these facts") +
+      "; set counterfactual.synthetic_chunks to try " + (st.absent === 1 ? "the claim's own text" : "the claims' own text");
+  }
+  function cfVerdict(r) {
+    if (!r) return "";
+    const v = { confirmed: "Confirmed as a cause", not_confirmed: "Not confirmed", too_few: "Too few to call · " + plural(r.questions, "question"), no_control: "No control run" }[r.verdict];
+    const why = {
+      confirmed: "Net of the control rerun, recovery stays above zero across the tested questions.",
+      not_confirmed: "Net of the control rerun, recovery could be zero, so the problem is likely further downstream.",
+      too_few: "It takes at least " + d.min_questions + " tested questions to confirm a stage or rule it out.",
+      no_control: "No control rerun was made, so recovery can't be told apart from chance.",
+    }[r.verdict];
+    return '<span class="chip v-' + r.verdict + '" title="' + esc(why) + '">' + v + "</span>";
+  }
+  function cfRow(k, label, max) {
+    const c = d.counts[view], f = d.failure_points[k], n = c[k], st = cfStats(k), r = cfResult(k);
+    let out;
+    if (!n) out = '<span class="cf-cap">Nothing lost here, so nothing to test</span>';
+    else if (!st.tested) out = cfBar(st, max) + '<span class="cf-cap">Not tested' + cfUntested(k, st) + "</span>";
+    else out = cfBar(st, max) + '<span class="cf-cap"><b>' + st.back + " of " + st.tested + "</b> reached the answer" + cfStill(st) + cfUntested(k, st) + "</span>";
+    let gain = "";
+    if (r && r.ceiling != null && r.now != null) {
+      const now = Math.round(100 * r.now), up = Math.round(100 * r.ceiling);
+      gain = '<div class="cf-gainbar"><i class="cf-now" style="width:' + now + '%"></i><i class="cf-up" style="left:' + now + "%;width:" + Math.max(up - now, 0) + '%"></i></div>' +
+        '<span class="cf-cap">Claim recall ' + now + "% → " + (up > now ? "<b>up to " + up + "%</b>" : "no gain shown") + "</span>";
+    }
+    return '<div class="cf-row" role="listitem">' +
+      '<div class="cf-stage"><b>' + label + '</b><span class="cf-cap">' + (n ? plural(n, "claim") + " lost here" : "No claims lost") + " · " + esc(f.code) + " " + esc(f.name) + "</span></div>" +
+      '<div class="cf-out">' + out + '</div><div class="cf-gain">' + gain + '</div><div class="cf-verdict">' + cfVerdict(r) + "</div></div>";
+  }
+  function renderCf() {
+    if (!cfRoot) return;
+    const c = d.counts[view];
+    cfRoot.querySelector(".cf-summary").textContent = "Today " + c.in_answer + " of " + c.total + " gold claims from the " + viewLabel() +
+      " answers reach the user (" + pct(c.in_answer, c.total) + "). Each row fixes one stage's output for a sample of questions and runs the rest of the pipeline again; nothing in your pipeline changes." +
+      (Object.keys(d.counterfactual[view] || {}).length ? "" : " The test didn't run on these answers. It ran on the " +
+        d.views.filter(v => Object.keys(d.counterfactual[v.id] || {}).length).map(v => v.label.replace(" (reference)", "").toLowerCase()).join(" and ") +
+        " answers; set counterfactual.personas in the config to test these too.");
+    const max = Math.max(1, ...CF_STAGES.map(([k]) => cfStats(k).n));
+    cfRoot.querySelector(".cf-rows").innerHTML = CF_STAGES.map(([k, label]) => cfRow(k, label, max)).join("");
+    for (const seg of cfRoot.querySelectorAll(".cf-seg")) if (seg.scrollWidth > seg.clientWidth) seg.classList.add("cf-tight");
   }
   function select(k) { sel = k; tip.hidden = true; render(false); }
   function showTip(g, e) {

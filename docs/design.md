@@ -75,21 +75,20 @@ A refusal (the answer opens with the configured refusal sentence) has no answer 
 
 ## Verified attribution: the counterfactual test
 
-A stage label is a diagnosis; the counterfactual test checks it. For a sample of questions, RAG Plumber puts the missing evidence back, re-runs the LLM once per stage, and counts how many lost claims the answer now covers. This is the feature none of the existing tools or similar repos has: they label where a fact was lost, but none shows that fixing that stage would recover it.
+A stage label is a diagnosis; the counterfactual test checks it. For a sample of questions, RAG Plumber fixes the stage's output, runs the rest of the pipeline (retrieval and selection need no LLM call; the reader runs once per stage), and counts how many lost claims the answer now covers, and where the rest were lost again. This is the feature none of the existing tools or similar repos has: they label where a fact was lost, but none shows that fixing that stage would recover it.
 
 ### Evidence put back, by stage
 
 | Label | Evidence put back | Recovered means | Not recovered means |
 | --- | --- | --- | --- |
-| missing\_from\_corpus | Insert a chunk that states the gold claim | Adding the content would fix it | The question or the reader is the problem |
-| not\_retrieved | Insert the supporting chunk the corpus probe found | Retrieval was the cause | The reader can't use it either |
+| missing\_from\_corpus | Add a chunk with the fact to the index: two neighbouring chunks joined for a split fact; the claim's own text, as a best case, only with `synthetic_chunks` | Chunking or coverage was the cause | Lost again at the retriever, the consolidator or the reader |
+| not\_retrieved | Put the chunk the corpus probe found first among the candidates; the consolidator then selects | Retrieval was the cause | Lost again at the consolidator or the reader |
 | dropped\_at\_consolidation | Swap the dropped supporting candidate back in | The selector was the cause | A reader problem hidden behind a retrieval label |
-| retrieved\_not\_used | Move the supporting chunk to the first position | Position was the cause | The reader can't use this evidence |
 
 ### Protocol
 
 1. **Sample.** Draw n questions (default 30, seeded) that lose at least one claim at the stage under test, stratified by stage.
-2. **Build the counterfactual context.** Keep k fixed: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. For retrieved\_not\_used, the supporting chunk moves to position 1.
+2. **Fix the stage and run the rest.** Keep k fixed. Database: the chunk is scored against the question with the pipeline's embedder, slotted into the candidates where it ranks and the list cut back to k; a joined chunk replaces its two parts. Retriever: the chunk goes first and the lowest-ranked candidate that supports no gold claim drops out. Both then go through the pipeline's own consolidator. Consolidator: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. retrieved\_not\_used isn't tested: the evidence was already in the reader's context, and a better reader means changing the reader itself, which no change to its context can stand in for.
 3. **Batch.** All claims a question loses at one stage share one counterfactual context, so the cost is one LLM call per question per stage.
 4. **Run two controls per sampled question.** A control re-run asks again with the original context, which measures run-to-run noise. A placebo swap inserts an irrelevant chunk the same way, which measures the disruption any swap causes.
 5. **Re-score.** Counterfactual, control and placebo answers go through the same scorer and verdict cache.
@@ -181,7 +180,8 @@ judge:
 probe: {k: 20}
 counterfactual:
   sample: 30                            # questions per stage
-  stages: [not_retrieved, dropped_at_consolidation, retrieved_not_used]
+  stages: [missing_from_corpus, not_retrieved, dropped_at_consolidation]
+  synthetic_chunks: false               # database: also test facts no chunk holds, using the claim's text (a best case)
   controls: [rerun, placebo]
   seed: 7
 causes:

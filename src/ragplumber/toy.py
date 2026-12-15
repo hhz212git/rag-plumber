@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from .embeddings import BowEmbedder
 from .pipelines.scripted import ScriptedPipeline
 from .pipelines.simple import RuleReader
 from .types import Chunk, Question
@@ -64,7 +65,9 @@ PERSONAS = ["engineering", "marketing"]
 
 
 def toy_pipeline(attend: int | None = 2) -> ScriptedPipeline:
-    return ScriptedPipeline(CHUNKS, SCRIPT, RuleReader(max_sentences={"marketing": 1}, attend=attend))
+    return ScriptedPipeline(
+        CHUNKS, SCRIPT, RuleReader(max_sentences={"marketing": 1}, attend=attend), BowEmbedder()
+    )
 
 
 def dataset_rows() -> list[dict]:

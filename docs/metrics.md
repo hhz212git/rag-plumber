@@ -67,8 +67,9 @@ often that happens, using claims we already know are in the corpus because a can
 
 ## Counterfactual test
 
-The counterfactual test asks, for claims lost at a stage: if that stage had done its job, would the claim have been
-answered? It changes nothing in the pipeline. It has two purposes:
+The counterfactual test asks, for claims lost at a stage: if that stage had done its job, would the claim have reached
+the answer? It fixes that stage's output and runs the rest of the pipeline as it is; it changes nothing in the pipeline
+itself. It has two purposes:
 
 - **Checking the diagnosis.** A stage label says where the evidence was last seen, not that the reader would have
   used it. If putting the evidence back recovers the claim, the stage is confirmed as the cause; if not, the
@@ -77,13 +78,28 @@ answered? It changes nothing in the pipeline. It has two purposes:
   right evidence, which a real fix to the stage won't.
 
 For each stage, a seeded sample of questions that lose at least one claim at that stage is re-asked in three arms,
-with the number of final chunks held fixed:
+with the number of candidates and final chunks held fixed:
 
-| Arm | Context |
+| Arm | What changes |
 | --- | --- |
-| counterfactual | The evidence put back. `not_retrieved`: the chunk the probe found; `dropped_at_consolidation`: the dropped candidate; both replace the lowest-ranked final chunk that supports no gold claim. `retrieved_not_used`: the supporting chunk moved to the front. |
-| rerun (control) | The original context, unchanged |
-| placebo (control) | The same slots filled with chunks from other questions that support none of this question's claims, or a non-supporting chunk moved to the front |
+| counterfactual | The stage's output is fixed, then the stages after it run. **Database** (`missing_from_corpus`): a chunk with the fact is added to the index. It is scored against the question with the pipeline's embedder and slotted into the candidates where it ranks, keeping the retriever's order, and the list is cut back to k; then the consolidator and the reader run. **Retriever** (`not_retrieved`): the chunk the probe found goes first among the candidates, replacing the lowest-ranked candidate that supports no gold claim; then the consolidator and the reader run. **Consolidator** (`dropped_at_consolidation`): the dropped candidate replaces the lowest-ranked final chunk that supports no gold claim; then the reader runs. |
+| rerun (control) | Nothing: the original final chunks, asked again |
+| placebo (control) | Chunks from other questions that support none of this question's claims, put in the same way |
+
+A claim the counterfactual answer still misses is recorded as lost again at the retriever (the chunk didn't rank in
+the top k), the consolidator (it was a candidate but not selected) or the reader (it was in the context but not used).
+
+At the database, the chunk is:
+
+- **for a fact split across two neighbouring chunks** (cause `chunk_boundary_split`): the two joined into one, which
+  replaces both, as re-chunking would. This is real corpus text, so it is tested by default.
+- **for a fact no chunk holds** (cause `absent`): the claim's own text, only with `counterfactual.synthetic_chunks:
+  true`. That is a best case: a one-sentence chunk stating the fact is easier to retrieve and use than a real passage,
+  and the judge finds it easy to match.
+
+Adding a chunk to the index is simulated with the pipeline's `embedder` and plain similarity, which matches the
+built-in pipeline and LangChain similarity search. A custom adapter needs an `embedder` attribute for this stage;
+without one the stage is skipped.
 
 | Metric | Definition |
 | --- | --- |
@@ -92,8 +108,28 @@ with the number of final chunks held fixed:
 | Collateral loss | Claims covered before that the counterfactual answer drops, minus the placebo arm's rate |
 | Recoverable claim recall | A ceiling on micro claim recall if the stage were fixed: current recall + (stage's lost claims / all gold claims) × net recovery |
 
-`missing_from_corpus` can be tested with a synthetic chunk that states the claim, but that favours recovery, so it
-is off by default and reported separately as an upper bound.
+`retrieved_not_used` isn't tested. Its claims were already in the reader's context, so there is no evidence to put
+back, and a better reader means changing the reader (its prompt or model), which no change to its context can stand
+in for. Older configs that list it still load; the stage is skipped, and results for it in older runs are ignored.
+
+### In the report
+
+The report shows the counterfactual test under the pipeline diagram, one row per stage, for the persona whose answers
+it is showing.
+
+- **Per claim**, a lost claim that was tested either reached the answer in the counterfactual arm or was lost again
+  at the retriever, the consolidator or the reader. One that reached it is marked as reaching it *anyway* if the
+  rerun or the placebo answer also covered it, since then the fix may not be what brought it back. Claims whose
+  questions weren't sampled, and database claims with nothing to add, are *not tested*.
+- **The gain** runs from current claim recall to recoverable claim recall, shown as "up to N%".
+- **The verdict** needs at least 5 tested questions. A stage is *confirmed as a cause* when the lower bound of its
+  net-recovery interval is above zero and *not confirmed* otherwise; with fewer questions there are too few to call.
+  Without a control rerun, no stage is confirmed.
+- A claim lost again points to the stage where that happened; one that reached the reader's context and still
+  wasn't used points to the reader.
+- Runs made before the database and retriever stages ran through the rest of the pipeline put the evidence straight
+  into the reader's context, so their claims that stayed lost count as lost at the reader. Running the test again
+  on such a run re-asks those stages the new way and replaces the old results.
 
 ## Causes within a stage
 

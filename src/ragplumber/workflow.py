@@ -262,7 +262,7 @@ def counterfactual_plan(cfg: Config, sample: int = 0) -> dict:
     cf = cfg.counterfactual
     n = sample or cf.sample
     personas = {q: (cf.personas or [a["dataset"][q].reference]) for q in a["scores"]}
-    plan = {s: len(sample_questions(gold, s, personas, n, cf.seed)) for s in cf.stages}
+    plan = {s: len(sample_questions(gold, s, personas, n, cf.seed, cf.synthetic_chunks)) for s in cf.stages}
     arms = ("counterfactual", *cf.controls)
     per_q = max(1, len(cf.personas or [1]))
     return {
@@ -275,20 +275,21 @@ def counterfactual_plan(cfg: Config, sample: int = 0) -> dict:
 def step_counterfactual(cfg: Config, progress: Progress, sample: int = 0, n_boot: int = 2000) -> dict:
     import pandas as pd
 
-    from .counterfactual import counterfactual_ledger, counterfactual_summary, run_counterfactual
-    from .factory import build_pipeline, build_verdicts
+    from .counterfactual import counterfactual_ledger, counterfactual_summary, run_counterfactual, stale
+    from .factory import build_pipeline, build_store, build_verdicts
     from .io import read_jsonl, write_json
     from .runs import RunFiles, load_artifacts
 
     files = RunFiles(cfg.run_dir)
     cf = cfg.counterfactual
     plan = counterfactual_plan(cfg, sample)
-    done = len(read_jsonl(files.counterfactual))
+    done = sum(r["stage"] in cf.stages and not stale(r) for r in read_jsonl(files.counterfactual))
     progress.start("counterfactual", max(plan["rag_llm_calls_max"], done), done)
     a = load_artifacts(cfg)
     gold = pd.read_parquet(files.gold_ledger)
+    store = build_store(cfg)
     rows = run_counterfactual(
-        build_pipeline(cfg),
+        build_pipeline(cfg, store),
         gold,
         a["dataset"],
         a["run"],
@@ -303,6 +304,9 @@ def step_counterfactual(cfg: Config, progress: Progress, sample: int = 0, n_boot
         cf.personas,
         files.counterfactual,
         log=progress.logger("counterfactual", r"^tested "),
+        store=store,
+        probe_k=cfg.probe.k,
+        synthetic=cf.synthetic_chunks,
     )
     ledger = counterfactual_ledger(rows)
     ledger.to_parquet(files.counterfactual_ledger, index=False)

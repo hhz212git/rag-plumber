@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -99,6 +100,13 @@ def test_explain_gives_fixes():
     assert "API key" in explain(RuntimeError("401 Unauthorized"))
     assert "ollama pull" in explain(RuntimeError("404 from http://localhost:11434/v1 for model 'x'"))
     assert "Start it" in explain(RuntimeError("ConnectError: all connection attempts failed"))
+    cohere = "429 from https://api.cohere.ai/compatibility/v1: You are using a Trial key, which is limited to 1000 API calls / month."
+    assert "used up its quota" in explain(
+        RuntimeError(cohere), Path("runs/x")
+    ) and "ragplumber report runs/x" in explain(RuntimeError(cohere), Path("runs/x"))
+    assert "Wait a minute" in explain(
+        RuntimeError("429 Too Many Requests")
+    )  # a plain rate limit still says wait
 
 
 @pytest.fixture

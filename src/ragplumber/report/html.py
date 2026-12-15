@@ -10,7 +10,8 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .. import __version__
 from ..compare import compare
-from ..io import read_json
+from ..config import CF_STAGES
+from ..io import read_json, read_jsonl
 from ..runs import RunFiles, load_ledgers
 from .pipeline import pipeline_view
 from .tables import ANSWER_CELL_LABELS, answer_2x2, failure_table
@@ -88,6 +89,7 @@ def run_section(run_dir: Path) -> dict:
         led["gold"],
         {qid: row["question"] for qid, row in led["run"].items()},
         (led.get("manifest") or {}).get("config"),
+        read_jsonl(files.counterfactual),
     )
     fail = failure_table(led["gold"])
     twobytwo = {
@@ -101,6 +103,8 @@ def run_section(run_dir: Path) -> dict:
     }
     counterfactual_rows = []
     for stage, s in (counterfactual or {}).items():
+        if stage not in CF_STAGES:  # older runs also tested the reader
+            continue
         net = s.get("net_recovery") or {}
         counterfactual_rows.append(
             [

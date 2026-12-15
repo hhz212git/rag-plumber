@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import random
-
 import pytest
 from typer.testing import CliRunner
 
@@ -13,16 +11,19 @@ from ragplumber.counterfactual import (
     counterfactual_context,
     counterfactual_ledger,
     counterfactual_summary,
+    database_candidates,
+    eligible_claims,
     format_summary,
-    placebo_context,
+    retriever_candidates,
     run_counterfactual,
     sample_questions,
 )
-from ragplumber.io import read_json
+from ragplumber.embeddings import BowEmbedder
+from ragplumber.io import read_json, write_jsonl
 from ragplumber.ledger import build_gold_ledger
 from ragplumber.probe import probe_key
 
-STAGES = ["not_retrieved", "dropped_at_consolidation", "retrieved_not_used"]
+STAGES = ["not_retrieved", "dropped_at_consolidation"]
 
 
 @pytest.fixture
@@ -60,11 +61,138 @@ def test_counterfactual_contexts_keep_k(probed):
     row, score = probed["run"]["q1"], probed["scores"]["q1"]
     ctx = counterfactual_context("dropped_at_consolidation", row, score, [row["candidates"][1]])
     assert [c["chunk_id"] for c in ctx] == ["A#0", "A#1"]  # C#0 (supports nothing) was replaced
-    row3, score3 = probed["run"]["q3"], probed["scores"]["q3"]
-    moved = counterfactual_context("retrieved_not_used", row3, score3, [row3["final"][2]])
-    assert [c["chunk_id"] for c in moved] == ["D#1", "D#0", "C#0"]
-    plac = placebo_context("retrieved_not_used", row3, score3, 1, [], random.Random(0))
-    assert plac[0]["chunk_id"] == "C#0" and len(plac) == 3
+
+
+def test_retriever_stage_puts_the_chunk_first_among_the_candidates(probed):
+    row, score = probed["run"]["q2"], probed["scores"]["q2"]
+    b1 = {"doc_id": "B", "chunk_id": "B#1", "text": "LoRA injects low-rank matrices into each layer."}
+    cands = retriever_candidates(row, score, [b1])
+    assert [c["chunk_id"] for c in cands] == [
+        "B#1",
+        "B#0",
+        "E#0",
+    ]  # D#0, lowest and supporting nothing, made room
+
+
+def test_database_stage_slots_the_chunk_where_it_ranks(probed):
+    row = probed["run"]["q3"]
+    q = probed["dataset"]["q3"].question
+    close = {
+        "doc_id": "X",
+        "chunk_id": "X#0",
+        "text": "MMR penalizes chunks; a lambda parameter trades relevance for diversity.",
+    }
+    far = {"doc_id": "Y", "chunk_id": "Y#0", "text": "Bananas are rich in potassium."}
+    emb = BowEmbedder()
+    first = database_candidates(q, row, [close], emb)
+    assert first[0]["chunk_id"] == "X#0" and len(first) == len(row["candidates"])  # k stays fixed
+    assert [c["chunk_id"] for c in first[1:]] == [c["chunk_id"] for c in row["candidates"][:-1]]  # order kept
+    sims = {
+        c["chunk_id"]: float(emb.embed([c["text"]])[0] @ emb.embed([q])[0]) for c in [*row["candidates"], far]
+    }
+    got = [c["chunk_id"] for c in database_candidates(q, row, [far], emb)]
+    above = sum(sims[c["chunk_id"]] >= sims["Y#0"] for c in row["candidates"])
+    assert ("Y#0" in got) == (above < len(row["candidates"]))  # in only if it outranks a candidate
+
+
+def test_database_stage_runs_the_whole_pipeline(probed, verdicts, toy_store):
+    """q1's marketing claim is split across A#0 and A#1: the two are joined, added to the index in their place, and
+    the consolidator and reader run. q3's 1998 claim is in no chunk, so it's tested only with synthetic chunks."""
+    both = ["engineering", "marketing"]
+    assert set(eligible_claims(probed["gold"], "missing_from_corpus")["claim_id"]) == {
+        "q1:marketing:0",
+        "q3:engineering:2",
+    }
+    rows = _counterfactual(probed, verdicts, ["missing_from_corpus"], personas=both, store=toy_store)
+    cf = [r for r in rows if r["arm"] == "counterfactual"]
+    assert [t["claim_id"] for r in cf for t in r["target"]] == [
+        "q1:marketing:0"
+    ]  # 1998 has nothing to put back
+    (r,) = cf
+    assert r["version"] == 2 and r["candidates"][0] == "A#0+A#1" and "A#1" not in r["candidates"]
+    assert r["context"][0] == "A#0+A#1"
+    assert r["target"][0]["lost_at"] == "reader"  # marketing answers in one sentence, so the reader drops it
+    syn = _counterfactual(
+        probed,
+        verdicts,
+        ["missing_from_corpus"],
+        path="syn.jsonl",
+        personas=both,
+        store=toy_store,
+        synthetic=True,
+    )
+    assert {t["claim_id"] for r in syn if r["arm"] == "counterfactual" for t in r["target"]} == {
+        "q1:marketing:0",
+        "q3:engineering:2",
+    }
+    led = counterfactual_ledger(syn)
+    assert set(led[led.kind == "target"].dropna(subset=["lost_at"])["lost_at"]) <= {
+        "retriever",
+        "consolidator",
+        "reader",
+    }
+
+
+def test_a_claim_that_does_not_rank_is_lost_at_the_retriever(probed, verdicts, toy_store):
+    class FarEmbedder(BowEmbedder):  # scores the synthetic chunk below every candidate
+        def embed(self, texts):
+            v = super().embed(texts)
+            for i, t in enumerate(texts):
+                if t == "MMR was introduced in 1998.":
+                    v[i] = -v[i]
+            return v
+
+    probed["pipeline"].embedder = FarEmbedder()
+    rows = _counterfactual(probed, verdicts, ["missing_from_corpus"], store=toy_store, synthetic=True)
+    (r,) = [r for r in rows if r["arm"] == "counterfactual" and r["qid"] == "q3"]
+    assert "__counterfactual__#q3:engineering:2" not in r["candidates"]
+    assert r["target"][0]["lost_at"] == "retriever"
+    s = counterfactual_summary(counterfactual_ledger(rows), probed["gold"], n_boot=50)
+    assert s["missing_from_corpus"]["still_lost_at"]["retriever"] >= 1
+
+
+def test_older_retriever_rows_are_asked_again(probed, verdicts):
+    """Rows from before the retriever stage ran through the consolidator are re-asked, and the new ones count."""
+    path = probed["dir"] / "old.jsonl"
+    old = {
+        "qid": "q2",
+        "persona": "engineering",
+        "stage": "not_retrieved",
+        "arm": "repair",
+        "context": [],
+        "answer": "",
+        "target": [{"claim_id": "q2:engineering:1", "covered": False}],
+        "was_covered": [],
+    }
+    write_jsonl(path, [old])
+    rows = _counterfactual(probed, verdicts, ["not_retrieved"], path="old.jsonl")
+    led = counterfactual_ledger(rows)
+    tgt = led[(led.kind == "target") & (led.arm == "counterfactual")]
+    assert len(tgt) == 1 and tgt["covered"].all()  # the new row replaced the old one
+    assert (
+        counterfactual_ledger([old]).iloc[0]["lost_at"] == "reader"
+    )  # old rows put the chunk in the reader's context
+
+
+def test_reader_is_not_tested(probed, verdicts):
+    """Claims lost at the reader were already in its context, so the test skips the stage and ignores old records."""
+    from ragplumber.config import CounterfactualCfg
+
+    assert CounterfactualCfg(stages=["dropped_at_consolidation", "retrieved_not_used"]).stages == [
+        "dropped_at_consolidation"
+    ]  # older configs still load
+    with pytest.raises(ValueError):
+        CounterfactualCfg(stages=["the_reader"])
+    assert _counterfactual(probed, verdicts, stages=["retrieved_not_used"]) == []
+    old = {
+        "qid": "q3",
+        "persona": "engineering",
+        "stage": "retrieved_not_used",
+        "arm": "repair",
+        "target": [{"claim_id": "q3:engineering:0", "covered": False}],
+        "was_covered": [],
+    }
+    assert counterfactual_ledger([old]).empty
 
 
 def test_counterfactual_recovers_and_controls_do_not(probed, verdicts):
@@ -170,7 +298,7 @@ def test_cli_causes_and_counterfactual(tmp_path):
         res = runner.invoke(app, cmd)
         assert res.exit_code == 0, res.output
     res = runner.invoke(app, ["counterfactual", "-c", cfg, "--dry-run"])
-    assert '"rag_llm_calls_max": 9' in res.output
+    assert '"rag_llm_calls_max": 6' in res.output
     assert (
         runner.invoke(app, ["repair", "-c", cfg, "--dry-run"]).output == res.output
     )  # the old name still works
