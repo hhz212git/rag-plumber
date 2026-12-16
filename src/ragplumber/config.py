@@ -90,7 +90,7 @@ class ProbeCfg(_Model):
 class CounterfactualCfg(_Model):
     sample: int = 30
     stages: list[str] = Field(default_factory=lambda: list(CF_STAGES))
-    # At the database, also test facts no chunk contains by adding the claim's own text as a chunk (a best case).
+    # At the vector store, also test facts no chunk contains by adding the claim's own text as a chunk (a best case).
     # Without it, only facts split across two neighbouring chunks are tested there, using the two joined.
     synthetic_chunks: bool = False
     controls: list[Literal["rerun", "placebo"]] = Field(default_factory=lambda: ["rerun", "placebo"])

@@ -11,12 +11,12 @@ from ragplumber.counterfactual import (
     counterfactual_context,
     counterfactual_ledger,
     counterfactual_summary,
-    database_candidates,
     eligible_claims,
     format_summary,
     retriever_candidates,
     run_counterfactual,
     sample_questions,
+    vector_store_candidates,
 )
 from ragplumber.embeddings import BowEmbedder
 from ragplumber.io import read_json, write_jsonl
@@ -74,7 +74,7 @@ def test_retriever_stage_puts_the_chunk_first_among_the_candidates(probed):
     ]  # D#0, lowest and supporting nothing, made room
 
 
-def test_database_stage_slots_the_chunk_where_it_ranks(probed):
+def test_vector_store_stage_slots_the_chunk_where_it_ranks(probed):
     row = probed["run"]["q3"]
     q = probed["dataset"]["q3"].question
     close = {
@@ -84,18 +84,18 @@ def test_database_stage_slots_the_chunk_where_it_ranks(probed):
     }
     far = {"doc_id": "Y", "chunk_id": "Y#0", "text": "Bananas are rich in potassium."}
     emb = BowEmbedder()
-    first = database_candidates(q, row, [close], emb)
+    first = vector_store_candidates(q, row, [close], emb)
     assert first[0]["chunk_id"] == "X#0" and len(first) == len(row["candidates"])  # k stays fixed
     assert [c["chunk_id"] for c in first[1:]] == [c["chunk_id"] for c in row["candidates"][:-1]]  # order kept
     sims = {
         c["chunk_id"]: float(emb.embed([c["text"]])[0] @ emb.embed([q])[0]) for c in [*row["candidates"], far]
     }
-    got = [c["chunk_id"] for c in database_candidates(q, row, [far], emb)]
+    got = [c["chunk_id"] for c in vector_store_candidates(q, row, [far], emb)]
     above = sum(sims[c["chunk_id"]] >= sims["Y#0"] for c in row["candidates"])
     assert ("Y#0" in got) == (above < len(row["candidates"]))  # in only if it outranks a candidate
 
 
-def test_database_stage_runs_the_whole_pipeline(probed, verdicts, toy_store):
+def test_vector_store_stage_runs_the_whole_pipeline(probed, verdicts, toy_store):
     """q1's marketing claim is split across A#0 and A#1: the two are joined, added to the index in their place, and
     the consolidator and reader run. q3's 1998 claim is in no chunk, so it's tested only with synthetic chunks."""
     both = ["engineering", "marketing"]

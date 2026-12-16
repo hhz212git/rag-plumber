@@ -156,7 +156,7 @@ seen.
    reference and the final chunks.
 3. **Report.** The verdicts reduce to stage labels, metrics, causes and comparisons with no further model calls.
 4. **Verify.** The counterfactual test fixes one stage's output for a seeded sample of questions and runs the rest
-   of the pipeline as it is, alongside a control rerun and a placebo swap (k stays fixed). At the database, a chunk
+   of the pipeline as it is, alongside a control rerun and a placebo swap (k stays fixed). At the vector store, a chunk
    with the fact is added to the index: for a fact split across two neighbouring chunks, the two joined. It enters
    the candidates only if it ranks in the top k, then the consolidator and the reader run. At the retriever, the
    chunk the corpus probe found goes first among the candidates and the consolidator decides. At the consolidator,
@@ -189,7 +189,7 @@ seen.
 ### Reading the counterfactual test
 
 The diagram shows the pipeline as it is; the counterfactual test, under it, shows what would happen if each stage
-worked. It has one row per stage it can test (the database, the retriever and the consolidator), following the same
+worked. It has one row per stage it can test (the vector store, the retriever and the consolidator), following the same
 persona switch. The reader has no row: its context already held the evidence, so the test has nothing to put back.
 
 - Each bar is the claims lost at that stage, on one scale for every stage, so the longest bar is where most claims
@@ -200,7 +200,7 @@ persona switch. The reader has no row: its context already held the evidence, so
   the count and share.
 - A claim lost again at a later stage points there: one fixed at the retriever but dropped by the consolidator is
   also a consolidator problem, and one that reached the reader's context and still wasn't used points to the reader.
-- At the database, only facts split across two neighbouring chunks are tested by default, since the two joined are
+- At the vector store, only facts split across two neighbouring chunks are tested by default, since the two joined are
   real text. A fact no chunk holds is tested only with `counterfactual.synthetic_chunks: true`, which adds the
   claim's own text as a chunk. That is a best case, and the row says so.
 - The bar shows claim recall today and the most fixing that stage could add, net of what the rerun brings back

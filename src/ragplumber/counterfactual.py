@@ -6,7 +6,7 @@ a stage is worth. That estimate is a ceiling: the test supplies exactly the righ
 
 How the evidence is put back, by stage:
 
-- **the database** (``missing_from_corpus``): a chunk with the fact is added to the index. For a fact split across two
+- **the vector store** (``missing_from_corpus``): a chunk with the fact is added to the index. For a fact split across two
   neighbouring chunks, it is the two joined; with ``synthetic_chunks`` on, a fact no chunk contains is added as the
   claim's own text (a best case). The chunk is scored against the question with the pipeline's embedder and enters
   the candidates only if it ranks in the top k, then the consolidator and the reader run.
@@ -55,14 +55,14 @@ LOST_AT = ("retriever", "consolidator", "reader")
 THROUGH_PIPELINE = {"missing_from_corpus", "not_retrieved"}
 VERSION = 2
 STAGE_NAMES = {
-    "missing_from_corpus": "the database",
+    "missing_from_corpus": "the vector store",
     "not_retrieved": "the retriever",
     "dropped_at_consolidation": "the consolidator",
 }
 
 
 def eligible_claims(gold: pd.DataFrame, stage: str, synthetic: bool = False) -> pd.DataFrame:
-    """Lost claims at ``stage`` the test can put evidence back for. At the database, that is facts split across two
+    """Lost claims at ``stage`` the test can put evidence back for. At the vector store, that is facts split across two
     neighbouring chunks, plus facts no chunk contains when ``synthetic`` is on."""
     g = gold[gold["label"] == stage]
     if stage == "missing_from_corpus" and not synthetic and "causes" in g:
@@ -200,8 +200,8 @@ def retriever_candidates(row: dict, score: dict, chunks: list[dict]) -> list[dic
     return (add + [c for i, c in enumerate(cands) if i not in drop])[:k]
 
 
-def database_candidates(question: str, row: dict, chunks: list[dict], embedder) -> list[dict]:
-    """The database stage: ``chunks`` are scored against the question with the pipeline's embedder and slotted into
+def vector_store_candidates(question: str, row: dict, chunks: list[dict], embedder) -> list[dict]:
+    """The vector store stage: ``chunks`` are scored against the question with the pipeline's embedder and slotted into
     the candidates where they rank, as if they had been in the index; the list is then cut back to k, so a chunk
     that doesn't rank in the top k isn't retrieved. The retriever's own order is kept. A joined chunk takes the place
     of the two it was made from, as re-chunking would."""
@@ -243,7 +243,7 @@ def _records(chunks) -> list[dict]:
 
 
 def stale(r: dict) -> bool:
-    """A row from before the database and retriever stages ran through the rest of the pipeline."""
+    """A row from before the vector store and retriever stages ran through the rest of the pipeline."""
     return r["stage"] in THROUGH_PIPELINE and r.get("version", 1) < VERSION
 
 
@@ -266,8 +266,8 @@ def _arms(
     else:
         embedder = pipeline.embedder
         cands = {
-            "counterfactual": database_candidates(question, row, evidence, embedder),
-            "placebo": database_candidates(question, row, placebo, embedder),
+            "counterfactual": vector_store_candidates(question, row, evidence, embedder),
+            "placebo": vector_store_candidates(question, row, placebo, embedder),
         }
     out = {a: (c, _records(pipeline.select(question, _chunks(c)))) for a, c in cands.items()}
     out["rerun"] = (None, original)

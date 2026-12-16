@@ -204,7 +204,7 @@ function initPipeline(root) {
     panel.innerHTML = head + (chips ? "<p>Causes: " + chips + "</p>" : "") + (body || '<p class="muted">No claims here for this view.</p>');
   }
   const cfRoot = root.querySelector(".cf");
-  const CF_STAGES = [["missing_from_corpus", "If the database had it"], ["not_retrieved", "If the retriever worked"],
+  const CF_STAGES = [["missing_from_corpus", "If the vector store had it"], ["not_retrieved", "If the retriever worked"],
     ["dropped_at_consolidation", "If the consolidator worked"]];
   const LOST_AT = ["retriever", "consolidator", "reader"];
   const STILL = { retriever: "not retrieved", consolidator: "dropped by the consolidator", reader: "not used by the reader" };

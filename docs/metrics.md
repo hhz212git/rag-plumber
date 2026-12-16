@@ -82,14 +82,14 @@ with the number of candidates and final chunks held fixed:
 
 | Arm | What changes |
 | --- | --- |
-| counterfactual | The stage's output is fixed, then the stages after it run. **Database** (`missing_from_corpus`): a chunk with the fact is added to the index. It is scored against the question with the pipeline's embedder and slotted into the candidates where it ranks, keeping the retriever's order, and the list is cut back to k; then the consolidator and the reader run. **Retriever** (`not_retrieved`): the chunk the probe found goes first among the candidates, replacing the lowest-ranked candidate that supports no gold claim; then the consolidator and the reader run. **Consolidator** (`dropped_at_consolidation`): the dropped candidate replaces the lowest-ranked final chunk that supports no gold claim; then the reader runs. |
+| counterfactual | The stage's output is fixed, then the stages after it run. **Vector store** (`missing_from_corpus`): a chunk with the fact is added to the index. It is scored against the question with the pipeline's embedder and slotted into the candidates where it ranks, keeping the retriever's order, and the list is cut back to k; then the consolidator and the reader run. **Retriever** (`not_retrieved`): the chunk the probe found goes first among the candidates, replacing the lowest-ranked candidate that supports no gold claim; then the consolidator and the reader run. **Consolidator** (`dropped_at_consolidation`): the dropped candidate replaces the lowest-ranked final chunk that supports no gold claim; then the reader runs. |
 | rerun (control) | Nothing: the original final chunks, asked again |
 | placebo (control) | Chunks from other questions that support none of this question's claims, put in the same way |
 
 A claim the counterfactual answer still misses is recorded as lost again at the retriever (the chunk didn't rank in
 the top k), the consolidator (it was a candidate but not selected) or the reader (it was in the context but not used).
 
-At the database, the chunk is:
+At the vector store, the chunk is:
 
 - **for a fact split across two neighbouring chunks** (cause `chunk_boundary_split`): the two joined into one, which
   replaces both, as re-chunking would. This is real corpus text, so it is tested by default.
@@ -120,14 +120,14 @@ it is showing.
 - **Per claim**, a lost claim that was tested either reached the answer in the counterfactual arm or was lost again
   at the retriever, the consolidator or the reader. One that reached it is marked as reaching it *anyway* if the
   rerun or the placebo answer also covered it, since then the fix may not be what brought it back. Claims whose
-  questions weren't sampled, and database claims with nothing to add, are *not tested*.
+  questions weren't sampled, and vector store claims with nothing to add, are *not tested*.
 - **The gain** runs from current claim recall to recoverable claim recall, shown as "up to N%".
 - **The verdict** needs at least 5 tested questions. A stage is *confirmed as a cause* when the lower bound of its
   net-recovery interval is above zero and *not confirmed* otherwise; with fewer questions there are too few to call.
   Without a control rerun, no stage is confirmed.
 - A claim lost again points to the stage where that happened; one that reached the reader's context and still
   wasn't used points to the reader.
-- Runs made before the database and retriever stages ran through the rest of the pipeline put the evidence straight
+- Runs made before the vector store and retriever stages ran through the rest of the pipeline put the evidence straight
   into the reader's context, so their claims that stayed lost count as lost at the reader. Running the test again
   on such a run re-asks those stages the new way and replaces the old results.
 

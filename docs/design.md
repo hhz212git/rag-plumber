@@ -88,7 +88,7 @@ A stage label is a diagnosis; the counterfactual test checks it. For a sample of
 ### Protocol
 
 1. **Sample.** Draw n questions (default 30, seeded) that lose at least one claim at the stage under test, stratified by stage.
-2. **Fix the stage and run the rest.** Keep k fixed. Database: the chunk is scored against the question with the pipeline's embedder, slotted into the candidates where it ranks and the list cut back to k; a joined chunk replaces its two parts. Retriever: the chunk goes first and the lowest-ranked candidate that supports no gold claim drops out. Both then go through the pipeline's own consolidator. Consolidator: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. retrieved\_not\_used isn't tested: the evidence was already in the reader's context, and a better reader means changing the reader itself, which no change to its context can stand in for.
+2. **Fix the stage and run the rest.** Keep k fixed. Vector store: the chunk is scored against the question with the pipeline's embedder, slotted into the candidates where it ranks and the list cut back to k; a joined chunk replaces its two parts. Retriever: the chunk goes first and the lowest-ranked candidate that supports no gold claim drops out. Both then go through the pipeline's own consolidator. Consolidator: the supporting chunk replaces the lowest-ranked final chunk that supports no gold claim, and the order is otherwise unchanged. retrieved\_not\_used isn't tested: the evidence was already in the reader's context, and a better reader means changing the reader itself, which no change to its context can stand in for.
 3. **Batch.** All claims a question loses at one stage share one counterfactual context, so the cost is one LLM call per question per stage.
 4. **Run two controls per sampled question.** A control re-run asks again with the original context, which measures run-to-run noise. A placebo swap inserts an irrelevant chunk the same way, which measures the disruption any swap causes.
 5. **Re-score.** Counterfactual, control and placebo answers go through the same scorer and verdict cache.
@@ -181,7 +181,7 @@ probe: {k: 20}
 counterfactual:
   sample: 30                            # questions per stage
   stages: [missing_from_corpus, not_retrieved, dropped_at_consolidation]
-  synthetic_chunks: false               # database: also test facts no chunk holds, using the claim's text (a best case)
+  synthetic_chunks: false               # vector store: also test facts no chunk holds, using the claim's text (a best case)
   controls: [rerun, placebo]
   seed: 7
 causes:
