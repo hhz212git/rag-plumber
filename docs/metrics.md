@@ -169,6 +169,13 @@ gives credit too easily when gold claims are vague; claims scored 1 or 2 are fla
 A human spot check (`--export N`, then `--import`) reports raw agreement and Cohen's kappa between the judge and a
 person on real verdicts.
 
+## The metrics section
+
+The metrics section shows claim recall, context utilization, claim precision, hallucination rate, length
+compliance and refusal rate per persona, and context recall at both cut-offs and chunk precision for retrieval. Each
+value is the one in the summary, with a 95% interval from the cluster bootstrap described below. The answer-claim
+shares are the four labels in [Answer-claim labels](#answer-claim-labels), out of each persona's answer claims.
+
 ## Uncertainty
 
 Intervals come from a cluster bootstrap over questions: each resample draws questions with replacement and recomputes

@@ -60,6 +60,31 @@
   .cf-legend span { display:inline-flex; align-items:center; gap:5px; } .cf-legend i { display:inline-block; width:14px; height:10px; border-radius:2px; }
   .cf-numbers { margin-top:10px; }
   @media (max-width:760px) { .cf-row { grid-template-columns:1fr; gap:6px; } }
+  .mx { margin-top:28px; } .mx h3 { margin-bottom:6px; } .mx-sub { color:var(--muted); margin:0 0 8px; max-width:760px; }
+  .mx-legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12.5px; color:var(--muted); margin:4px 0 0; } .mx-legend span { display:inline-flex; align-items:center; gap:5px; }
+  .mx-group { font-size:12.5px; color:var(--muted); margin:16px 0 0; } .mx-h4 { font-size:14px; margin:22px 0 4px; }
+  .mx-row { display:grid; grid-template-columns:240px minmax(0,1fr) 110px; gap:14px; align-items:center; padding:4px 0; } .mx-comp { grid-template-columns:240px minmax(0,1fr); }
+  .mx-dir { color:var(--muted); font-size:12px; } .mx-val { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); font-size:12.5px; }
+  .mx-track { position:relative; height:16px; margin:0 6px; } .mx-track.two { height:22px; }
+  .mx-track::before, .mx-track.two::after { content:""; position:absolute; left:0; right:0; top:7px; height:2px; background:var(--line); }
+  .mx-track.two::before { top:4px; } .mx-track.two::after { top:16px; }
+  .mx-axis { position:relative; height:14px; margin:0 6px; font-size:11.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .mx-axis span { position:absolute; transform:translateX(-50%); } .mx-axis span:first-child { transform:none; } .mx-axis span:last-child { transform:translateX(-100%); }
+  .mx-val .mx-key { width:8px; height:8px; margin:0 3px 0 8px; vertical-align:0; } .mx-val .mx-key.p1 { border-width:1.5px; }
+  .mx-dot, .mx-ci { z-index:1; }
+  .mx-dot { position:absolute; top:3px; width:10px; height:10px; margin-left:-5px; border-radius:50%; box-sizing:border-box; }
+  .mx-ci { position:absolute; top:7px; height:2px; border-radius:1px; background:var(--muted); }
+  .mx-track.two .mx-dot.p0 { top:0; } .mx-track.two .mx-ci.p0 { top:4px; } .mx-track.two .mx-dot.p1 { top:12px; } .mx-track.two .mx-ci.p1 { top:16px; }
+  .mx-key { display:inline-block; width:10px; height:10px; border-radius:50%; box-sizing:border-box; }
+  .mx-dot.p0, .mx-key.p0 { background:var(--fg); } .mx-dot.p1, .mx-key.p1 { background:var(--bg); border:2px solid var(--fg); }
+  .mx-dot.p2, .mx-key.p2 { background:var(--muted); } .mx-dot.p3, .mx-key.p3 { background:var(--accent); } .mx-dot.pr { background:var(--stage-line); }
+  .mx-stack { display:flex; gap:2px; height:22px; border-radius:4px; overflow:hidden; }
+  .mx-stack span { display:flex; align-items:center; justify-content:center; min-width:0; overflow:hidden; white-space:nowrap; font-size:11.5px; }
+  .mx-sw { display:inline-block; width:14px; height:10px; border-radius:2px; }
+  .mx-grounded { background:var(--ok); color:var(--bg); } .mx-self_knowledge { background:rgba(var(--ok-rgb),.45); color:var(--fg); }
+  .mx-noise { background:var(--stage-line); color:var(--bg); } .mx-hallucination { background:var(--leak); color:var(--bg); }
+  .mx-more { margin-top:12px; }
+  @media (max-width:760px) { .mx-row, .mx-comp { grid-template-columns:1fr; gap:4px; } .mx-val { text-align:left; } }
   .chip { display:inline-block; font-size:11.5px; padding:0 7px; margin-left:4px; border-radius:9px; background:var(--soft); border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
 </style>
 </head>
@@ -94,25 +119,24 @@
 <h3>Where gold claims are lost</h3>
 {% with p = r.pipeline, n_questions = r.summary.n_questions, cf_rows = r.counterfactual %}{% include "pipeline.html.j2" %}{% endwith %}
 
-<h3>Metrics</h3>
-<details><summary>All metrics</summary>
+{% with m = r.metrics_view %}{% include "metrics.html.j2" %}{% endwith %}
+<details class="mx-more"><summary>All metrics</summary>
 <table><tr><th>scope</th><th>metric</th><th>value</th></tr>
 {% for s, k, v in r.metrics %}<tr><td>{{ s }}</td><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endfor %}
 </table></details>
+<details class="mx-more"><summary>Answer claims, as counts</summary>
+<div class="grid2">
+{% for p, t in r.twobytwo.items() %}<div><b>{{ p }}</b>
+<table><tr><th></th>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr>
+{% for row in t.rows %}<tr><th>{{ row[0] }}</th>{% for v in row[1:] %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>{% endfor %}
+</div></details>
 
 <h3>Failure table</h3>
 <table><tr>{% for c in r.failure_cols %}<th>{{ c }}</th>{% endfor %}</tr>
 {% for row in r.failure %}<tr>{% for v in row %}<td{% if loop.index > 4 %} class="num"{% else %} class="label"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
 </table>
 <p class="muted">Failure points follow Barnett et al. (2024). A claim with two causes counts under each.</p>
-
-<h3>Answer claims</h3>
-<div class="grid2">
-{% for p, t in r.twobytwo.items() %}<div><b>{{ p }}</b>
-<table><tr><th></th>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr>
-{% for row in t.rows %}<tr><th>{{ row[0] }}</th>{% for v in row[1:] %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
-</table></div>{% endfor %}
-</div>
 
 {% if r.judge %}
 <h3>Judge report card</h3>

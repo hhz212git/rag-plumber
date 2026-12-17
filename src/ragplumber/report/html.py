@@ -13,6 +13,7 @@ from ..compare import compare
 from ..config import CF_STAGES
 from ..io import read_json, read_jsonl
 from ..runs import RunFiles, load_ledgers
+from .metrics_view import metrics_view
 from .pipeline import pipeline_view
 from .tables import ANSWER_CELL_LABELS, answer_2x2, failure_table
 
@@ -81,7 +82,7 @@ def _metrics_rows(summary: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def run_section(run_dir: Path) -> dict:
+def run_section(run_dir: Path, n_boot: int = 2000, seed: int = 0) -> dict:
     files = RunFiles(run_dir)
     led = load_ledgers(run_dir)
     counterfactual = read_json(files.counterfactual_summary, default=None)
@@ -127,6 +128,9 @@ def run_section(run_dir: Path) -> dict:
         "summary": led["summary"],
         "metrics": _metrics_rows(led["summary"]),
         "pipeline": pipeline,
+        "metrics_view": metrics_view(
+            led, pipeline["views"], (led.get("manifest") or {}).get("config"), n_boot=n_boot, seed=seed
+        ),
         "failure_cols": list(fail.columns),
         "failure": _table(fail, ("share_of_persona_claims",)),
         "twobytwo": twobytwo,
@@ -139,7 +143,7 @@ def run_section(run_dir: Path) -> dict:
 
 def build_report(run_dirs: list[Path], out: Path, n_boot: int = 2000, seed: int = 0) -> Path:
     out = Path(out)
-    runs = [run_section(Path(d)) for d in run_dirs]
+    runs = [run_section(Path(d), n_boot=n_boot, seed=seed) for d in run_dirs]
     comparisons = []
     base = runs[0]
     for other in runs[1:]:

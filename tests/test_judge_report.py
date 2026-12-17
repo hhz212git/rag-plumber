@@ -283,3 +283,58 @@ def test_pipeline_view_counterfactual_results():
     assert {r["verdict"] for r in few["counterfactual"][few["default"]].values()} == {"too_few"}
     none = pipeline_view(gold, {}, None)
     assert all(c["cf"] is None for c in none["claims"]) and none["counterfactual"][none["default"]] == {}
+
+
+def test_metrics_view(toy_run, ledgers, tmp_path):
+    """The metrics section agrees with the summary, its intervals contain the values, and the parts of each persona's
+    answers add up."""
+    from ragplumber.io import write_json
+    from ragplumber.metrics import summarize
+    from ragplumber.report.metrics_view import metrics_view
+    from ragplumber.runs import RunFiles, load_ledgers
+
+    gold, ac = ledgers
+    files = RunFiles(toy_run["dir"])
+    _, answers = build_answer_ledgers(toy_run["scores"], toy_run["run"])
+    gold.to_parquet(files.gold_ledger)
+    ac.to_parquet(files.answer_ledger)
+    answers.to_parquet(files.answers)
+    ranges = {"engineering": (1, 5), "marketing": (1, 1)}
+    summary = summarize(gold, ac, answers, toy_run["scores"], ranges)
+    write_json(files.summary, summary)
+    led = load_ledgers(toy_run["dir"])
+    views = [
+        {"id": "p:engineering", "label": "Engineering (reference)"},
+        {"id": "p:marketing", "label": "Marketing"},
+    ]
+    cfg = {"pipeline": {"candidates_k": 20, "selector": {"k": 3}, "sentence_range": ranges}}
+    m = metrics_view(led, views, cfg, n_boot=200)
+
+    assert [p["id"] for p in m["personas"]] == ["engineering", "marketing"]
+    rows = {r["key"]: r for g in m["groups"] for r in g["rows"]}
+    assert set(rows) == {
+        "claim_recall",
+        "context_utilization",
+        "claim_precision",
+        "hallucination_rate",
+        "length_compliance",
+        "refusal_rate",
+    }
+    for key, r in rows.items():
+        for p, v in r["values"].items():
+            assert v["value"] == summary["personas"][p][key]
+            if v["value"] is not None and v["lo"] is not None:
+                assert v["lo"] - 1e-9 <= v["value"] <= v["hi"] + 1e-9
+    assert rows["hallucination_rate"]["better"] == "lower"
+    assert [r["label"] for r in m["retrieval"]] == [
+        "Context recall, top 20",
+        "Context recall, top 3",
+        "Chunk precision",
+    ]
+    for p, c in m["composition"].items():
+        assert sum(s["n"] for s in c["parts"]) == c["n"] == int((ac["persona"] == p).sum())
+        assert abs(sum(s["share"] for s in c["parts"]) - 1) < 1e-9 if c["n"] else not c["parts"]
+
+    page = build_report([toy_run["dir"]], tmp_path / "r.html", n_boot=50).read_text()
+    assert "Metrics: how good are the answers?" in page and "What the answers are made of" in page
+    assert "Answer claims, as counts" in page and "<h3>Answer claims</h3>" not in page

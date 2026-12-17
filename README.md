@@ -211,6 +211,24 @@ persona switch. The reader has no row: its context already held the evidence, so
 - Hover over a verdict for the rule behind it. The numbers (recovery, rerun, placebo, net recovery and collateral
   loss) are under "The numbers behind it". To see individual claims, select a failure point on the diagram above.
 
+### Reading the metrics
+
+![The metrics section for the same run: dot rows with 95% intervals per persona, and what each persona's answers are made of](docs/img/metrics_genai_rag.png)
+
+The diagram and the counterfactual test follow gold claims being lost; the metrics section, under them, shows how
+good the answers are, including what ends up in them that shouldn't.
+
+- The metrics are grouped by the question they answer: did the answer get the facts, can you trust what it says, did
+  it follow the brief, and how well retrieval did. Each row says whether higher or lower is better.
+- Each persona has its own dot (filled for the reference persona, hollow for the next), with a bar for the 95%
+  interval over questions. With few questions the bars are wide, so a gap between dots that their bars overlap is
+  not a difference to act on. Hover over a dot for its numbers, or over a metric's name for what it measures.
+- "What the answers are made of" splits each persona's answer claims four ways: matching the reference and found in
+  the context, matching it from the model's own knowledge, in the context but not the reference, and in neither (a
+  hallucination).
+- Every metric is still in the "All metrics" table below the section, and the answer-claim counts are under "Answer
+  claims, as counts".
+
 Every metric is defined in [docs/metrics.md](docs/metrics.md); the full design is in [docs/design.md](docs/design.md).
 
 ## Limitations

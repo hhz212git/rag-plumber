@@ -1,0 +1,58 @@
+{#- The metrics section: m = metrics_view(...). Static HTML: hover any dot or bar part for its numbers. -#}
+{%- macro pct(x) %}{% if x is none %}n/a{% else %}{{ "%.0f" | format(x * 100) }}%{% endif %}{% endmacro -%}
+{%- macro name(p) %}{{ p.label | replace(" (reference)", "") }}{% endmacro -%}
+{%- macro tip(who, v) %}{{ who }}: {{ pct(v.value) }}{% if v.lo is not none %}, 95% interval {{ pct(v.lo) }} to {{ pct(v.hi) }} over {{ v.n_questions }} question{{ "" if v.n_questions == 1 else "s" }}{% endif %}{% endmacro -%}
+{%- macro mark(v, cls, who) -%}
+{%- if v.value is not none -%}
+{%- if v.lo is not none %}<span class="mx-ci {{ cls }}" style="left:{{ '%.2f' | format(v.lo * 100) }}%;width:{{ '%.2f' | format((v.hi - v.lo) * 100) }}%"></span>{% endif -%}
+<span class="mx-dot {{ cls }}" style="left:{{ '%.2f' | format(v.value * 100) }}%" title="{{ tip(who, v) }}"></span>
+{%- endif -%}
+{%- endmacro -%}
+<section class="mx">
+<h3>Metrics: how good are the answers?</h3>
+<p class="mx-sub">{{ m.n_questions }} question{{ "" if m.n_questions == 1 else "s" }}. Each dot is a persona's value; its bar is the 95% interval over questions{% if m.n_questions and m.n_questions < 30 %}, wide with this few questions{% endif %}. Hover over a dot for its numbers.</p>
+{% if m.personas | length > 1 %}<p class="mx-legend">{% for p in m.personas %}<span><i class="mx-key p{{ loop.index0 }}"></i>{{ name(p) }}</span>{% endfor %}</p>{% endif %}
+
+{% for g in m.groups %}
+<p class="mx-group">{{ g.title }}</p>
+{% for r in g.rows %}
+<div class="mx-row" title="{{ r.help }}">
+<div class="mx-name">{{ r.label }} <span class="mx-dir">· {{ r.better }} is better</span></div>
+<div class="mx-track{% if m.personas | length > 1 %} two{% endif %}" role="img" aria-label="{{ r.label }}: {% for p in m.personas %}{{ tip(name(p), r['values'][p.id]) }}{% if not loop.last %}; {% endif %}{% endfor %}">
+{%- for p in m.personas %}{{ mark(r['values'][p.id], "p" ~ loop.index0, name(p)) }}{% endfor -%}
+</div>
+<div class="mx-val">{% for p in m.personas %}{% if m.personas | length > 1 %}<i class="mx-key p{{ loop.index0 }}" title="{{ name(p) }}"></i>{% endif %}{{ pct(r['values'][p.id].value) }}{% endfor %}</div>
+</div>
+{% endfor %}
+{% endfor %}
+
+{% if m.retrieval %}
+<p class="mx-group">Retrieval (the same for every persona)</p>
+{% for r in m.retrieval %}
+<div class="mx-row" title="{{ r.help }}">
+<div class="mx-name">{{ r.label }} <span class="mx-dir">· higher is better</span></div>
+<div class="mx-track" role="img" aria-label="{{ r.label }}: {{ tip('All personas', r) }}">{{ mark(r, "pr", "All personas") }}</div>
+<div class="mx-val">{{ pct(r.value) }}</div>
+</div>
+{% endfor %}
+{% endif %}
+
+<div class="mx-row" aria-hidden="true"><div></div><div class="mx-axis"><span style="left:0">0%</span><span style="left:25%">25%</span><span style="left:50%">50%</span><span style="left:75%">75%</span><span style="left:100%">100%</span></div><div></div></div>
+
+{% if m.composition.values() | selectattr("n") | list %}
+<h4 class="mx-h4">What the answers are made of</h4>
+{% for p in m.personas %}{% set c = m.composition[p.id] %}
+<div class="mx-row mx-comp">
+<div class="mx-name">{{ name(p) }} <span class="mx-dir">· {{ c.n }} claim{{ "" if c.n == 1 else "s" }}</span></div>
+{% if c.n %}<div class="mx-stack" role="img" aria-label="{{ name(p) }} answer claims: {% for s in c.parts %}{{ s.n }} {{ s.label }}{% if not loop.last %}, {% endif %}{% endfor %}">
+{%- for s in c.parts %}<span class="mx-{{ s.key }}" style="flex:{{ s.n }} 1 0" title="{{ s.n }} {{ s.label }} ({{ pct(s.share) }})">{{ pct(s.share) }}</span>{% endfor -%}
+</div>{% else %}<div class="mx-dir">No answer claims</div>{% endif %}
+</div>
+{% endfor %}
+<p class="mx-legend">{% for k in m.composition_keys %}<span><i class="mx-sw mx-{{ k.key }}"></i>{{ k.label }}</span>{% endfor %}</p>
+{% endif %}
+
+{% if m.other.latency or m.other.sentences %}<p class="mx-sub" style="margin-top:10px">
+{%- if m.other.latency %}Median latency: {% for p in m.personas %}{{ name(p) | lower }} {{ m.other.latency[loop.index0] }}{% if not loop.last %}, {% endif %}{% endfor %}. {% endif -%}
+{%- if m.other.sentences %}Average answer: {% for p in m.personas %}{{ name(p) | lower }} {{ m.other.sentences[loop.index0] }}{% if not loop.last %}, {% endif %}{% endfor %} sentences.{% endif %}</p>{% endif %}
+</section>
