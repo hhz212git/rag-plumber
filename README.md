@@ -23,7 +23,7 @@ your pipeline changes. A stage only gets credit for recoveries that re-asking al
 
 ![The counterfactual test for the same run: what if each stage worked?](docs/img/counterfactual_genai_rag.png)
 
-*The counterfactual test for the same run, shown under the diagram in the report. Each row asks what would happen if
+*The counterfactual test for the same run, in its own tab of the report. Each row asks what would happen if
 one stage worked; its bar is the claims lost there, split by whether they reached the answer once that stage's output
 was fixed, and if not, where they were lost again. Here 4 of the 6 claims the consolidator dropped still weren't used
 by the reader, so the reader is the bigger problem for them.*
@@ -42,7 +42,7 @@ questions also give wide intervals, so run more before acting on a ranking.
   hallucination or self-knowledge.
 - **Verified attribution.** The counterfactual test confirms or rejects each stage as the cause, and measures
   recovery, net recovery, collateral loss and *recoverable claim recall* (a ceiling on what fixing the stage is
-  worth) per stage, each with a bootstrap interval. The report shows it as its own visual under the diagram: what if
+  worth) per stage, each with a bootstrap interval. The report gives it its own tab: what if
   each stage worked, and would the correct answer get to the user?
 - **A cause inside each stage.** Rule-based and mostly free: near miss, vocabulary gap, chunk-boundary split,
   redundancy penalty, rank cutoff, mid-context, length cap, distractors.
@@ -50,8 +50,8 @@ questions also give wide intervals, so run more before acting on a ranking.
   candidates with no RAG LLM calls, then compare runs with paired intervals on every difference.
 - **A judge report card.** Six perturbation tests show whether the LLM judge can be trusted on your data, including
   whether it gives vague claims credit too easily.
-- **One HTML report** that opens offline: the pipeline diagram, counterfactual test results, failure table, judge report card,
-  comparison and a per-question view.
+- **One HTML report** that opens offline, with a tab each for the questions and pipeline diagram, the counterfactual
+  test, and the metrics, failure table and judge report card. Comparing runs adds a comparison table.
 - **A web app.** `ragplumber ui` lets you pick questions, follow each step as it runs and open the dashboard, with
   checks that tell you what to set up first.
 
@@ -117,10 +117,10 @@ cancel button. If a step fails, its section turns red and the page says how to f
 
 ![The run in progress: gold claims extracted, the corpus searched, 2 of 5 questions answered](docs/img/ui_progress.png)
 
-**Read the dashboard.** It opens when the run finishes: the questions with how many gold claims each one lost, a
-diagram of the pipeline showing where they were lost (select a failure point to list its claims), then the
-counterfactual test asking what would happen if each stage worked, the failure table and per-question detail. Past
-runs stay listed and can be reopened.
+**Read the dashboard.** It opens when the run finishes, in three tabs. *Questions and pipeline* lists the questions
+with how many gold claims each one lost, above a diagram of the pipeline showing where they were lost (select a
+failure point to list its claims). *Counterfactual Test* asks what would happen if each stage worked. *Metrics* shows
+how good the answers are, with the failure table and the judge report card. Past runs stay listed and can be reopened.
 
 ![The dashboard for the finished run, with the questions and the pipeline diagram](docs/img/ui_dashboard.png)
 
@@ -184,11 +184,11 @@ seen.
 - The response counts every gold claim that reached the answer, including those the reader supplied from its own
   knowledge with no support in the final chunks. Those count as answered, not lost; select them to see which.
 - Select a failure point to list its claims by question, with cause tags such as rank cutoff or length cap, and a
-  link to each question's full record further down the report.
+  link to each question's full record in the list above the diagram.
 
 ### Reading the counterfactual test
 
-The diagram shows the pipeline as it is; the counterfactual test, under it, shows what would happen if each stage
+The diagram shows the pipeline as it is; the counterfactual test, in the next tab, shows what would happen if each stage
 worked. It has one row per stage it can test (the vector store, the retriever and the consolidator), following the same
 persona switch. The reader has no row: its context already held the evidence, so the test has nothing to put back.
 
@@ -209,13 +209,13 @@ persona switch. The reader has no row: its context already held the evidence, so
   stays above zero across its bootstrap interval, and **Not confirmed** when it could be zero. With fewer, the row
   says there are too few questions to call.
 - Hover over a verdict for the rule behind it. The numbers (recovery, rerun, placebo, net recovery and collateral
-  loss) are under "The numbers behind it". To see individual claims, select a failure point on the diagram above.
+  loss) are under "The numbers behind it". To see individual claims, select a failure point on the diagram in the first tab.
 
 ### Reading the metrics
 
 ![The metrics section for the same run: dot rows with 95% intervals per persona, and what each persona's answers are made of](docs/img/metrics_genai_rag.png)
 
-The diagram and the counterfactual test follow gold claims being lost; the metrics section, under them, shows how
+The diagram and the counterfactual test follow gold claims being lost; the *Metrics* tab shows how
 good the answers are, including what ends up in them that shouldn't.
 
 - The metrics are grouped by the question they answer: did the answer get the facts, can you trust what it says, did

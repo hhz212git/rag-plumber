@@ -84,9 +84,17 @@
   .mx-grounded { background:var(--ok); color:var(--bg); } .mx-self_knowledge { background:rgba(var(--ok-rgb),.45); color:var(--fg); }
   .mx-noise { background:var(--stage-line); color:var(--bg); } .mx-hallucination { background:var(--leak); color:var(--bg); }
   .mx-more { margin-top:12px; }
+  .tabs { position:sticky; top:0; z-index:5; display:flex; gap:22px; margin:14px 0 18px; background:var(--bg); border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tabs button { font:inherit; font-size:15px; padding:10px 0 9px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; background:none; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  .tabs button::after { content:attr(data-label); display:block; height:0; overflow:hidden; visibility:hidden; font-weight:600; }  /* bold width, so labels don't shift */
+  .tabs button:hover { color:var(--fg); } .tabs button[aria-selected=true] { color:var(--fg); font-weight:600; border-bottom-color:var(--fg); }
+  .tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:3px; }
+  .tabpanel { scroll-margin-top:60px; } .tabpanel > :first-child, .tabpanel > .cf > h3:first-child, .tabpanel > .mx > h3:first-child { margin-top:0; } .tabpanel details { scroll-margin-top:60px; }
+  @media print { .tabs { display:none; } .tabpanel[hidden] { display:block !important; } }
   @media (max-width:760px) { .mx-row, .mx-comp { grid-template-columns:1fr; gap:4px; } .mx-val { text-align:left; } }
   .chip { display:inline-block; font-size:11.5px; padding:0 7px; margin-left:4px; border-radius:9px; background:var(--soft); border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
 </style>
+<noscript><style>.tabs { display:none; } .tabpanel[hidden] { display:block !important; }</style></noscript>
 </head>
 <body>
 <h1>RAG Plumber report</h1>
@@ -98,6 +106,13 @@
 <h2>{{ r.name }}</h2>
 <p class="muted">{{ r.summary.n_questions }} questions{% if r.manifest.git_sha %} · commit {{ r.manifest.git_sha[:8] }}{% endif %}{% if r.manifest.config_hash %} · config {{ r.manifest.config_hash[:10] }}{% endif %}</p>
 
+<div class="tabs" role="tablist" aria-label="Report sections for {{ r.name }}">
+{% for id, label in [("pipeline", "Questions and pipeline"), ("counterfactual", "Counterfactual Test"), ("metrics", "Metrics")] %}
+<button type="button" role="tab" id="tab-{{ ri }}-{{ id }}" data-label="{{ label }}" aria-controls="{{ id }}-{{ ri }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ label }}</button>
+{% endfor %}
+</div>
+
+<div class="tabpanel" role="tabpanel" id="pipeline-{{ ri }}" aria-labelledby="tab-{{ ri }}-pipeline">
 <h3>Questions</h3>
 <input type="search" placeholder="Filter questions" oninput="filterQ(this, 'q-{{ loop.index }}')">
 <div id="q-{{ loop.index }}">
@@ -117,8 +132,14 @@
 </div>
 
 <h3>Where gold claims are lost</h3>
-{% with p = r.pipeline, n_questions = r.summary.n_questions, cf_rows = r.counterfactual %}{% include "pipeline.html.j2" %}{% endwith %}
+{% with p = r.pipeline, n_questions = r.summary.n_questions %}{% include "pipeline.html.j2" %}{% endwith %}
+</div>
 
+<div class="tabpanel" role="tabpanel" id="counterfactual-{{ ri }}" aria-labelledby="tab-{{ ri }}-counterfactual" hidden>
+{% with p = r.pipeline, cf_rows = r.counterfactual %}{% include "counterfactual.html.j2" %}{% endwith %}
+</div>
+
+<div class="tabpanel" role="tabpanel" id="metrics-{{ ri }}" aria-labelledby="tab-{{ ri }}-metrics" hidden>
 {% with m = r.metrics_view %}{% include "metrics.html.j2" %}{% endwith %}
 <details class="mx-more"><summary>All metrics</summary>
 <table><tr><th>scope</th><th>metric</th><th>value</th></tr>
@@ -145,6 +166,7 @@
 </table>
 {% for w in r.judge.warnings %}<p class="warn">Warning: {{ w }}</p>{% endfor %}
 {% endif %}
+</div>
 
 </section>
 {% endfor %}
@@ -202,7 +224,7 @@ function initPipeline(root) {
     if (sel === null || (viewChanged && c[sel] === 0 && lost.some(k => c[k]))) sel = lost.reduce((a, k) => c[k] > c[a] ? k : a, lost[0]);
     const clean = c.lost === 0 && sel !== "answered_from_model";
     for (const g of root.querySelectorAll("[data-fp]")) g.setAttribute("aria-pressed", !clean && g.dataset.fp === sel ? "true" : "false");
-    for (const b of root.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === view ? "true" : "false");
+    for (const b of viewButtons) b.setAttribute("aria-pressed", b.dataset.view === view ? "true" : "false");
     if (clean) panel.innerHTML = "<h4>No gold claims lost</h4><p>All " + c.total + " gold claims from the " + viewLabel() +
       " answers made it into the answer" + (c.answered_from_model ? ", " + c.answered_from_model + " of them from the model's own knowledge." : ".") + "</p>";
     else renderPanel();
@@ -227,7 +249,8 @@ function initPipeline(root) {
     }
     panel.innerHTML = head + (chips ? "<p>Causes: " + chips + "</p>" : "") + (body || '<p class="muted">No claims here for this view.</p>');
   }
-  const cfRoot = root.querySelector(".cf");
+  const cfRoot = document.getElementById("cf-" + run);  // in its own tab
+  const viewButtons = [root, cfRoot].filter(Boolean).flatMap(e => [...e.querySelectorAll("[data-view]")]);
   const CF_STAGES = [["missing_from_corpus", "If the vector store had it"], ["not_retrieved", "If the retriever worked"],
     ["dropped_at_consolidation", "If the consolidator worked"]];
   const LOST_AT = ["retriever", "consolidator", "reader"];
@@ -329,11 +352,38 @@ function initPipeline(root) {
     g.addEventListener("mouseenter", e => showTip(g, e)); g.addEventListener("focus", e => showTip(g, e));
     g.addEventListener("mouseleave", () => tip.hidden = true); g.addEventListener("blur", () => tip.hidden = true);
   }
-  for (const b of root.querySelectorAll("[data-view]")) b.addEventListener("click", () => { view = b.dataset.view; render(true); });
+  for (const b of viewButtons) b.addEventListener("click", () => { view = b.dataset.view; render(true); });
   panel.addEventListener("click", e => { const a = e.target.closest("[data-q]"); if (a) { e.preventDefault(); openQuestion(a.dataset.q); } });
+  // the bars check which counts fit, which needs a visible tab
+  if (cfRoot) cfRoot.closest(".tabpanel").addEventListener("tabshown", renderCf);
   render();
 }
+function initTabs(bar) {
+  const tabs = [...bar.querySelectorAll("[role=tab]")], panelOf = t => document.getElementById(t.getAttribute("aria-controls"));
+  function show(tab, byUser) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", on ? "true" : "false"); t.tabIndex = on ? 0 : -1; panelOf(t).hidden = !on;
+    }
+    const panel = panelOf(tab);
+    panel.dispatchEvent(new Event("tabshown"));
+    if (!byUser) return;
+    if (panel.getBoundingClientRect().top < bar.offsetHeight) panel.scrollIntoView();  // start at the top of the new tab
+    try { history.replaceState(null, "", "#" + panel.id); } catch (e) { /* some viewers block it */ }
+  }
+  function fromHash() { const t = tabs.find(t => "#" + t.getAttribute("aria-controls") === location.hash); if (t) show(t, false); }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => show(t, true));
+    t.addEventListener("keydown", e => {
+      const j = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+      if (j === undefined) return;
+      e.preventDefault(); const n = tabs[j % tabs.length]; show(n, true); n.focus({ preventScroll: true });
+    });
+  });
+  window.addEventListener("hashchange", fromHash); fromHash();
+}
 document.querySelectorAll(".pd").forEach(initPipeline);
+document.querySelectorAll(".tabs").forEach(initTabs);
 </script>
 </body>
 </html>

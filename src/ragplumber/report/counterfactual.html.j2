@@ -1,0 +1,32 @@
+{#- The counterfactual test: p = pipeline_view(...), ri = the run's number, cf_rows = the summary table or None. The
+    diagram's script fills in the rows and keeps the persona buttons in step with the diagram's. -#}
+{% if cf_rows %}
+<section class="cf" id="cf-{{ ri }}">
+<h3>Counterfactual Test: What if each stage worked? Would the correct answer get to the user?</h3>
+<div class="pd-head">
+  <p class="cf-summary" aria-live="polite"></p>
+  {% if p.views | length > 1 %}<div class="pd-views" role="group" aria-label="Whose gold answers">
+  {% for v in p.views %}<button type="button" data-view="{{ v.id }}" aria-pressed="{{ 'true' if v.id == p.default else 'false' }}">{{ v.label }}</button>{% endfor %}
+  </div>{% endif %}
+</div>
+<div class="cf-rows" role="list"></div>
+<div class="cf-legend">Bar length is the claims lost at each stage, on one scale for every stage:
+<span><i class="cf-ev"></i>reached the answer once the stage was fixed</span>
+<span><i class="cf-any"></i>reached it, but also without the fix</span>
+<span><i class="cf-retriever"></i>still lost at the retriever</span>
+<span><i class="cf-consolidator"></i>at the consolidator</span>
+<span><i class="cf-reader"></i>at the reader</span>
+<span><i class="cf-un"></i>not tested</span>
+</div>
+<details class="cf-numbers"><summary>The numbers behind it</summary>
+<table><tr><th>stage</th><th>questions</th><th>recovery</th><th>rerun</th><th>placebo</th><th>net recovery (95% CI)</th><th>collateral loss</th><th>claim recall now to ceiling if fixed</th></tr>
+{% for row in cf_rows %}<tr>{% for v in row %}<td{% if not loop.first %} class="num"{% endif %}>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+<p class="muted">These cover the personas the test ran on. Net recovery subtracts the control rerun; collateral loss is net of the placebo. Intervals bootstrap over the sampled questions. The claim recall if fixed is a ceiling: the test supplies exactly the right evidence, which a real fix to the stage won't.</p>
+</details>
+</section>
+{% else %}
+<h3>Counterfactual Test: What if each stage worked? Would the correct answer get to the user?</h3>
+<p class="muted">No results yet. This run's counterfactual test hasn't been run, or it stopped before it finished. Run
+<code>ragplumber counterfactual -c &lt;config&gt;</code> with this run's config, then build the report again. Finished work is kept.</p>
+{% endif %}

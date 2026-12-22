@@ -180,6 +180,13 @@ def test_cli_judge_check_and_report(tmp_path):
     assert page.index("<h3>Questions</h3>") < page.index(
         "<h3>Where gold claims are lost</h3>"
     )  # questions lead each run
+    order = [
+        page.index(f'id="{t}-1"') for t in ("pipeline", "counterfactual", "metrics")
+    ]  # three tabs per run
+    assert order == sorted(order) and page.count('role="tab"') == page.count('role="tabpanel"') == 6
+    assert order[0] < page.index("<h3>Questions</h3>") < page.index('class="pd-svg"') < order[1]
+    assert order[1] < page.index('<section class="cf"') < order[2] < page.index("<h3>Failure table</h3>")
+    assert 'id="cf-1"' in page and 'id="cf-2"' in page
     assert page.count('class="pd-json"') == 2 and 'id="pd-arrow-2"' in page  # one diagram per run, unique ids
     assert 'id="q-1-' in page  # the diagram links to questions
     assert (
@@ -204,7 +211,8 @@ def test_build_report_without_counterfactual(toy_run, ledgers, tmp_path):
     write_json(files.summary, summarize(gold, ac, answers, toy_run["scores"]))
     page = build_report([toy_run["dir"]], tmp_path / "r.html", n_boot=50).read_text()
     assert (
-        '<section class="cf">' not in page  # no counterfactual section without the test
+        '<section class="cf"' not in page  # no counterfactual results without the test, and the tab says so
+        and "No results yet." in page
         and "Failure table" in page
     )
 
