@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from ragplumber.cli import app as cli_app
 from ragplumber.config import load_config
 from ragplumber.io import read_json
-from ragplumber.ui.jobs import explain
+from ragplumber.ui.jobs import Job, explain
 from ragplumber.ui.server import make_server
 from ragplumber.ui.setup import (
     create_run,
@@ -156,6 +156,33 @@ def test_server_end_to_end(server):
     assert c.get(f"/runs/{rid}/../../toy.yaml").status_code == 404
     runs = c.get("/api/runs").json()
     assert runs[0]["id"] == rid and runs[0]["status"] == "done" and runs[0]["has_report"]
+
+
+def test_run_list_agrees_with_the_run_while_it_wraps_up(server, monkeypatch):
+    """A finished run is "done" in the list too, even before its thread has saved status.json and exited."""
+    base, _ = server
+    release, save = threading.Event(), Job._save
+
+    def slow_final_save(self, force=False):
+        if self.state["status"] == "done":
+            release.wait(30)
+        save(self, force)
+
+    monkeypatch.setattr(Job, "_save", slow_final_save)
+    c = httpx.Client(base_url=base, timeout=10)
+    path = c.get("/api/configs").json()[0]["path"]
+    rid = c.post("/api/runs", json={"config": path, "qids": ["q1"], "name": "wrap up", "steps": []}).json()[
+        "id"
+    ]
+    try:
+        for _ in range(200):
+            if c.get(f"/api/runs/{rid}").json()["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.1)
+        assert c.get(f"/api/runs/{rid}").json()["status"] == "done"
+        assert next(r for r in c.get("/api/runs").json() if r["id"] == rid)["status"] == "done"
+    finally:
+        release.set()
 
 
 def test_server_refuses_other_origins_and_unknown_configs(server):

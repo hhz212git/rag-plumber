@@ -160,10 +160,6 @@ class JobManager:
         self.jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
 
-    def active(self) -> Job | None:
-        with self._lock:
-            return next((j for j in self.jobs.values() if j.thread.is_alive()), None)
-
     def start(self, cfg: Config, steps: list[str]) -> Job:
         with self._lock:
             if any(j.thread.is_alive() for j in self.jobs.values()):

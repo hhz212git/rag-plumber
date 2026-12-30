@@ -121,12 +121,11 @@ class App:
         return st
 
     def runs(self) -> list[dict]:
-        active = self.jobs.active()
         out = list_runs(self.output_dirs())
         for r in out:
-            if active and r["id"] == active.id:
-                r["status"] = "running"
-            elif r["status"] in ("running", "queued"):
+            if job := self.jobs.get(r["id"]):  # the job knows first; status.json lags behind it
+                r["status"] = job.snapshot()["status"]
+            elif r["status"] in ("running", "queued"):  # the server stopped while it ran
                 r["status"] = "interrupted"
         return out
 
